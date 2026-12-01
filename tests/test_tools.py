@@ -343,3 +343,26 @@ def test_failed_engines_are_skipped_for_a_while_and_groq_search_is_parsed(monkey
     out = web._search_all("gold", 3)
     assert "Rs 1,31,000" in out and "http://gr" in out
     web._cooldown.clear()
+
+
+def test_find_email_address_searches_inbox_and_sent_headers_only(reg, monkeypatch):
+    from unittest import mock
+
+    r, _ = reg
+    assert "not configured" in r.execute("find_email_address", {"name": "priya"})
+    assert not r.get("find_email_address").is_risky({})
+    monkeypatch.setenv("EMAIL_ADDRESS", "me@gmail.com")
+    monkeypatch.setenv("EMAIL_APP_PASSWORD", "abcdefghijklmnop")
+    header = (b"From: Priya Shah <priya@example.com>\r\nTo: me@gmail.com, Ravi <ravi@example.com>\r\n"
+              b"Date: Tue, 01 Dec 2026 09:15:00 +0530\r\n\r\n")
+    with mock.patch("adam.tools.mail.imaplib.IMAP4_SSL") as imap_cls:
+        imap = imap_cls.return_value.__enter__.return_value
+        imap.list.return_value = ("OK", [b'(\\HasNoChildren \\Sent) "/" "[Gmail]/Sent Mail"'])
+        imap.search.return_value = ("OK", [b"1 2"])
+        imap.fetch.return_value = ("OK", [(b"1 (BODY[HEADER.FIELDS] {100}", header), b")"])
+        out = r.execute("find_email_address", {"name": "priya"})
+    assert "Priya Shah <priya@example.com>: 2 received, 2 sent" in out
+    assert "ravi@example.com" not in out and "me@gmail.com>" not in out      # filtered by the query / own address
+    selected = [c.args[0] for c in imap.select.call_args_list]
+    assert selected == ["INBOX", '"[Gmail]/Sent Mail"'] and all(c.kwargs.get("readonly") for c in imap.select.call_args_list)
+    assert all("BODY.PEEK" in c.args[1] for c in imap.fetch.call_args_list)

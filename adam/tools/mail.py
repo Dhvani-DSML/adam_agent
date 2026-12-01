@@ -166,6 +166,67 @@ def fetch_emails(user: str, password: str, hours: int = 24, limit: int = 20, unr
         return out
 
 
+def _sent_folder(imap) -> str:
+    """Gmail's Sent folder, found by its \\Sent flag (the name differs by language), else the English default."""
+    try:
+        _, folders = imap.list()
+        for line in folders or []:
+            text = line.decode("utf-8", errors="replace") if isinstance(line, bytes) else str(line)
+            if "\\Sent" in text:
+                return text.rsplit(' "/" ', 1)[-1].strip()
+    except Exception:
+        pass
+    return '"[Gmail]/Sent Mail"'
+
+
+def find_contacts(user: str, password: str, query: str = "", folder: str = "both", days: int = 365,
+                  scan: int = 150) -> list[dict]:
+    """People the user has emailed or been emailed by, newest first. Reads only the From/To/Cc headers (read-only).
+    With a `query`, keeps people whose name or address contains it (the search is done by the Gmail server first)."""
+    since = datetime.now(timezone.utc) - timedelta(days=days)
+    host = os.getenv("EMAIL_IMAP_HOST", "imap.gmail.com")
+    q = query.strip().replace('"', "")
+    found: dict[str, dict] = {}
+    with imaplib.IMAP4_SSL(host, 993, ssl_context=ssl.create_default_context()) as imap:
+        try:
+            imap.login(user, password)
+        except imaplib.IMAP4.error as exc:
+            raise RuntimeError(BAD_LOGIN.replace("Gmail rejected the login", "Gmail rejected the IMAP login")
+                               + " Also check that IMAP is enabled in Gmail settings.") from exc
+        boxes = []
+        if folder in ("inbox", "both"):
+            boxes.append(("INBOX", "received"))
+        if folder in ("sent", "both"):
+            boxes.append((_sent_folder(imap), "sent"))
+        for box, kind in boxes:
+            imap.select(box, readonly=True)
+            criteria = ["SINCE", since.strftime("%d-%b-%Y")]
+            if q:
+                criteria += ["OR", "FROM", f'"{q}"', "OR", "TO", f'"{q}"', "CC", f'"{q}"']
+            _, data = imap.search(None, *criteria)
+            for num in data[0].split()[::-1][:scan]:  # newest first
+                _, parts = imap.fetch(num, "(BODY.PEEK[HEADER.FIELDS (FROM TO CC DATE)])")
+                raw = next((p[1] for p in parts if isinstance(p, tuple)), None)
+                if raw is None:
+                    continue
+                msg = email.message_from_bytes(raw)
+                try:
+                    when = email.utils.parsedate_to_datetime(msg.get("Date"))
+                except Exception:
+                    when = None
+                for header in ("From", "To", "Cc"):
+                    for name, addr in email.utils.getaddresses([_header(msg, header)]):
+                        addr = addr.strip().lower()
+                        if not addr or addr == user.lower() or (q and q.lower() not in f"{name} {addr}".lower()):
+                            continue
+                        entry = found.setdefault(addr, {"name": name, "email": addr, "received": 0, "sent": 0, "last": when})
+                        entry["name"] = entry["name"] or name
+                        entry[kind] += 1
+                        if when and (entry["last"] is None or when > entry["last"]):
+                            entry["last"] = when
+    return sorted(found.values(), key=lambda c: (c["received"] + c["sent"]), reverse=True)
+
+
 def compose_url(via: str, to: list[str], cc: list[str], subject: str, body: str) -> str:
     if via == "gmail":
         params = {"view": "cm", "fs": "1", "to": ",".join(to), "su": subject, "body": body}
@@ -214,9 +275,35 @@ def register(reg: ToolRegistry, ctx: ToolContext) -> None:
         return "\n".join(lines)
 
     @reg.register(
+        "find_email_address",
+        "Look up a person's email address from the user's Gmail (read-only): searches the inbox and Sent folder for a name "
+        "or part of an address and lists the matching addresses with how often they appear. Use it before send_email when "
+        "the user names someone without giving an address, and show the user which address you picked. With no query it "
+        "lists the people the user emails most.",
+        {"name": ("string", "Name or part of an address to look for, e.g. 'priya' (empty = most frequent contacts)"),
+         "folder": {"type": "string", "enum": ["both", "inbox", "sent"], "description": "Where to look (default both)"},
+         "days": ("integer", "How far back, in days (default 365)")},
+        required=[])
+    def find_email_address(name: str = "", folder: str = "both", days: int = 365) -> str:
+        creds = gmail_credentials()
+        if not creds:
+            return ("ERROR: email reading is not configured. The user must set EMAIL_ADDRESS and EMAIL_APP_PASSWORD "
+                    "(a Gmail App Password) in .env; see the README's Email section.")
+        folder = folder if folder in ("both", "inbox", "sent") else "both"
+        people = find_contacts(*creds, query=name, folder=folder, days=max(1, min(int(days), 3650)))
+        if not people:
+            return f"No one matching '{name}' found in {creds[0]}'s {folder} mail in the last {days} days."
+        lines = [f"{len(people)} address(es) for '{name or 'most frequent contacts'}' in {creds[0]}'s {folder} mail "
+                 "(most frequent first). Pick only an address the user confirms:"]
+        for c in people[:15]:
+            last = c["last"].astimezone().strftime("%d %b %Y") if c["last"] else "unknown"
+            lines.append(f"- {c['name'] or '(no name)'} <{c['email']}>: {c['received']} received, {c['sent']} sent, last {last}")
+        return "\n".join(lines)
+
+    @reg.register(
         "send_email",
-        "Send an email for the user. Only use addresses the user gave you or that are in memory, copied exactly; never guess "
-        "or alter one. If sending fails, do not retry the same send; explain the error. "
+        "Send an email for the user. Only use addresses the user gave you, that are in memory, or that find_email_address found and "
+        "the user confirmed, copied exactly; never guess or alter one. If sending fails, do not retry the same send; explain the error. "
         "The user always sees the full email and must approve it. via: 'gmail' (sends directly if an app password is "
         "configured, else opens Gmail pre-filled), 'outlook' (opens Outlook pre-filled), or 'auto' (Gmail if configured, "
         "otherwise a Gmail draft). Files to attach must be inside the workspace (use list_files to find them); they are only "

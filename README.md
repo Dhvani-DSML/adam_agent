@@ -22,11 +22,11 @@ Every decision is made by the LLM at run time. There are no canned answers, scri
 | Terminal UI | `rich` |
 | Voice (optional) | `SpeechRecognition` + `PyAudio` with Google's free web speech recogniser for listening; Windows `System.Speech` (PowerShell) or `pyttsx3` for speaking |
 | Config | `python-dotenv` (`.env` file) |
-| Tests | `pytest`, 64 offline tests with a scripted fake model and a local fake HTTP server |
+| Tests | `pytest`, 65 offline tests with a scripted fake model and a local fake HTTP server |
 
 ## What ADAM can do
 
-- **Plan and carry out multi-step goals** with 24 tools and explain what it did, e.g. weather, restaurant search and a saved plan in one request.
+- **Plan and carry out multi-step goals** with 25 tools and explain what it did, e.g. weather, restaurant search and a saved plan in one request.
 - **Read your Gmail inbox** (read-only) and give a **morning briefing**: what is important, what needs a reply, suggested short replies, reminders for deadlines.
 - **Send email** (Gmail SMTP, or a pre-filled Outlook/Gmail draft) after showing you the message and getting approval.
 - **Google Calendar:** list upcoming events and schedule a meeting (title, time, guests, Google Meet link) as a pre-filled event you save with one click.
@@ -42,7 +42,7 @@ Every decision is made by the LLM at run time. There are no canned answers, scri
 |---|---|
 | Perceive its environment | Prompt includes time, your saved memory, past goals, lessons and the machine profile; watch mode senses files, reminders, time, battery, RAM and disk (`adam/watch.py`, `adam/learning.py`) |
 | Reason about goals | The model writes a plan with `make_plan`, adapts after each observation, and a separate reviewer prompt checks the final answer against the tool log (`adam/agent.py`) |
-| Act with minimal supervision | 24 real tools; watch mode runs with nobody at the keyboard and risky tools are automatically denied there |
+| Act with minimal supervision | 25 real tools; watch mode runs with nobody at the keyboard and risky tools are automatically denied there |
 | No hardcoded responses or static outputs | No canned text anywhere: every reply and every tool choice comes from the model at run time. The tests use a scripted fake model only to test the loop |
 | Own original code | Hand-written agent, tools, memory, learning and voice code; no agent framework and no copied repositories |
 | Source code, README, install steps | This repository and README, section "Installation" below |
@@ -79,7 +79,7 @@ A condensed view of a real run (full, unedited transcript in [`examples/example_
 |---|---|
 | **Goal-driven autonomy** | A plan → act → observe → reflect loop. The agent decides which tool to call, reads the result and adapts until the goal is met. |
 | **Planning** | The model writes an explicit plan (`make_plan`) and updates it as facts change. The plan is shown live. |
-| **24 real tools** | Web search, read a web page, weather forecast, calculator, run Python, list/read/write/move/delete files, system status (CPU, RAM, disk, battery), time, open a URL, long-term memory (remember/recall/forget), saving lessons from feedback, reminders, **read and send email (Gmail / Outlook)**, **Google Calendar** (see your upcoming events, schedule a meeting) and ask-the-user. |
+| **25 real tools** | Web search, read a web page, weather forecast, calculator, run Python, list/read/write/move/delete files, system status (CPU, RAM, disk, battery), time, open a URL, long-term memory (remember/recall/forget), saving lessons from feedback, reminders, **read, search and send email (Gmail / Outlook; look up a person's address in your inbox and sent mail)**, **Google Calendar** (see your upcoming events, schedule a meeting) and ask-the-user. |
 | **Morning email briefing** | Every morning ADAM reads your Gmail inbox (read-only), tells you what needs a reply and what is important, suggests short replies, sets reminders for deadlines and saves the briefing to `notes/briefings/`. It never sends or deletes anything by itself. |
 | **Self-reflection** | Before an answer is delivered, a separate reviewer prompt checks it against the goal and the work log. If something is missing (for example "you said you saved a file but never did"), the work goes back to the agent. |
 | **Long-term memory** | ADAM saves lasting facts about you ("vegetarian", "lives in Pune") and a log of past goals, then uses them in later sessions without being asked. |
@@ -107,7 +107,7 @@ flowchart LR
     L -- make_plan --> PL[Plan]
     PL --> L
     L -- tool call --> G{Risky?}
-    G -- no --> T[Tool registry, 24 tools<br/>web · files · python · system · memory · reminders · email · calendar]
+    G -- no --> T[Tool registry, 25 tools<br/>web · files · python · system · memory · reminders · email · calendar]
     G -- yes --> H[Ask human<br/>or deny in watch mode] --> T
     T -- observation --> L
     L -- finish(answer) --> R[Self-review<br/>critic prompt]
@@ -137,7 +137,7 @@ adam-agent/
 │       ├── calendar.py # list_calendar (private iCal address) and schedule_meeting (pre-filled Google Calendar event)
 │       ├── mail.py     # read_emails (Gmail IMAP, read-only) and send_email (Gmail SMTP or a pre-filled draft)
 │       └── personal.py # remember/recall/forget, reminders, ask_user
-├── tests/              # 64 offline tests (scripted fake LLM + fake API server)
+├── tests/              # 65 offline tests (scripted fake LLM + fake API server)
 ├── docs/architecture.png   # architecture diagram
 ├── examples/           # recorded run transcripts and a sample file for the watch-mode demo
 ├── .env.example
@@ -226,7 +226,7 @@ Outlook.com inboxes can't be read with an app password (Microsoft requires OAuth
 ### 6. Check the installation
 
 ```bash
-python -m pytest -q          # 64 tests, no API key or internet needed
+python -m pytest -q          # 65 tests, no API key or internet needed
 ```
 
 ---
@@ -362,7 +362,7 @@ Memory is plain JSON in `data/` by default: `memory.json` (facts and past goals)
 - Calendar: reading uses the iCal feed (first occurrence of recurring events only) and scheduling needs one click on Save in Google Calendar; fully automatic creation would need the Google Calendar API with OAuth.
 - Speed depends on the model and on slow tools: a web search can take 5 to 20 s on some networks. ADAM measures this and avoids slow tools when it can, but cannot make the network faster.
 - Voice input uses Google's free web recogniser, so it needs internet and is less accurate than a paid service; barge-in is by key press, not by voice, to avoid ADAM hearing itself.
-- MCP (Model Context Protocol) is not used. The 24 tools are plain Python functions behind one registry (`adam/tools/base.py`); an MCP client adapter that registers a server's tools in that registry would be a small addition.
+- MCP (Model Context Protocol) is not used. The 25 tools are plain Python functions behind one registry (`adam/tools/base.py`); an MCP client adapter that registers a server's tools in that registry would be a small addition.
 - Possible extensions: Redis vector search for memory, a web UI, multi-agent delegation for long research tasks.
 
 ## Testing
