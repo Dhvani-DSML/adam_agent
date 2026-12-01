@@ -24,11 +24,17 @@ class ScriptedLLM:
         self.replies = list(replies)
         self.requests = []
 
-    def chat(self, messages, tools=None):
-        self.requests.append({"messages": [dict(m) for m in messages], "tools": tools})
+    def chat(self, messages, tools=None, on_text=None):
+        self.requests.append({"messages": [dict(m) for m in messages], "tools": tools, "streamed": on_text is not None})
         if not self.replies:
             return LLMReply(content="(script exhausted)")
-        return self.replies.pop(0)
+        reply = self.replies.pop(0)
+        if on_text:  # like the real client: text, and the text of a finish answer, arrive piece by piece
+            texts = [reply.content or ""] + [json.loads(c.arguments).get("answer", "") for c in reply.tool_calls if c.name == "finish"]
+            for text in texts:
+                for i in range(0, len(text), 7):
+                    on_text(text[i:i + 7])
+        return reply
 
 
 def call(name, n=0, **args):
@@ -175,3 +181,68 @@ def test_trace_files_written(settings):
     assert md.exists() and "Final answer" in md.read_text()
     events = [json.loads(line)["event"] for line in md.with_suffix(".jsonl").read_text().splitlines()]
     assert events[0] == "start" and events[-1] == "finish" and "tool" in events and "review" in events
+
+
+# ---------------------------------------------------------------- latency: review policy and streaming
+
+class LiveDisplay(Display):
+    def __init__(self):
+        self.live, self.answers = [], []
+
+    def stream_text(self, piece):
+        self.live.append(piece)
+
+    def answer(self, text, stats, streamed=False):
+        self.answers.append((text, stats, streamed))
+
+
+def test_auto_review_skips_simple_lookups_but_not_actions(settings):
+    settings.review = "auto"
+    quick = ScriptedLLM([tools(call("get_time")), tools(call("finish", answer="It is noon."))])
+    result = Agent(quick, settings).run("what time is it")
+    assert result.status == "done" and len(quick.requests) == 2          # no extra reviewer call
+
+    acting = ScriptedLLM([tools(call("write_file", path="a.txt", content="x")), tools(call("finish", answer="Saved a.txt.")), APPROVE])
+    Agent(acting, settings).run("save a note")
+    assert len(acting.requests) == 3                                     # a write: the reviewer still checks the claim
+
+    settings.review = "never"
+    never = ScriptedLLM([tools(call("write_file", path="b.txt", content="x")), tools(call("finish", answer="Saved."))])
+    Agent(never, settings).run("save a note")
+    assert len(never.requests) == 2
+
+    settings.review = "auto"
+    long_chain = ScriptedLLM([tools(call("get_time", n)) for n in range(4)] + [tools(call("finish", answer="ok")), APPROVE])
+    settings.max_steps = 10
+    Agent(long_chain, settings).run("keep checking")
+    assert len(long_chain.requests) == 6                                 # four tool calls: worth a review
+
+
+def test_answer_is_streamed_spoken_and_not_repeated(settings):
+    settings.review, settings.stream = "auto", True
+    answer = "The weather in Pune is clear today. Carry sunglasses and drink plenty of water. Enjoy."
+    llm = ScriptedLLM([tools(call("finish", answer=answer))])
+    display, spoken = LiveDisplay(), []
+    agent = Agent(llm, settings, display)
+    agent.speak = spoken.append
+    result = agent.run("weather in pune")
+    assert result.streamed and "".join(display.live) == answer
+    assert display.answers[0][2] is True                                  # the panel is not printed a second time
+    assert " ".join(x.strip() for x in spoken) == answer                  # spoken in pieces, nothing lost or doubled
+    assert spoken[0].startswith("The weather in Pune is clear today.")   # first words go out after the first sentence
+    assert "first words" in display.answers[0][1] and result.timing["first_text"] is not None
+
+
+def test_no_live_text_when_the_answer_must_be_reviewed_first(settings):
+    settings.review, settings.stream = "always", True
+    llm = ScriptedLLM([tools(call("finish", answer="Done.")), APPROVE])
+    display = LiveDisplay()
+    result = Agent(llm, settings, display).run("do it")
+    assert not result.streamed and display.live == [] and display.answers[0][2] is False
+    assert all(not r["streamed"] for r in llm.requests)
+
+
+def test_timing_is_reported(settings):
+    llm = ScriptedLLM([tools(call("finish", answer="hi")), APPROVE])
+    result = Agent(llm, settings).run("hello")
+    assert set(result.timing) >= {"model", "tools", "review", "model_calls"} and result.timing["model_calls"] == 1

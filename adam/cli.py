@@ -73,14 +73,17 @@ def main(argv: list[str] | None = None) -> int:
 
     try:
         if args.watch:
-            Watcher(Agent(llm, settings, display, memory, interactive=False), settings, display, voice).loop()
+            watch_agent = Agent(llm, settings, display, memory, interactive=False)
+            watch_agent.speak = voice.say_async if settings.voice else None
+            Watcher(watch_agent, settings, display, voice).loop()
             return 0
         agent = Agent(llm, settings, display, memory, interactive=True)
         if settings.voice:
             agent.ctx.ask_user = make_voice_ask(voice, display)  # follow-up questions are spoken and heard too
+            agent.speak = voice.say_async                         # speak the answer while it is still being written
         if args.goal or args.briefing:
             result = agent.run(briefing_goal() if args.briefing else " ".join(args.goal))
-            voice.say(result.answer)
+            voice.deliver(result.answer, result.streamed)
             return 0 if result.status == "done" else 2
         return repl(agent, display, voice, memory, settings)
     except KeyboardInterrupt:
@@ -148,7 +151,7 @@ def repl(agent: Agent, display: RichDisplay, voice: Voice, memory: Memory, setti
             display.info(str(exc), "red")
             continue
         history.append((goal, result.answer))
-        voice.say(result.answer)
+        voice.deliver(result.answer, result.streamed)
 
 
 if __name__ == "__main__":

@@ -4,10 +4,12 @@ SpeechRecognition. Both are optional installs; ADAM works fine without them."""
 from __future__ import annotations
 
 import os
+import queue
 import re
 import shutil
 import subprocess
 import sys
+import threading
 
 
 _WINDOWS_TTS = (
@@ -25,6 +27,10 @@ class Voice:
     def __init__(self, enabled: bool):
         self.enabled = enabled
         self._tts = None  # "windows" | "pyttsx3" | None
+        self._queue: queue.Queue[str] = queue.Queue()
+        self._worker: threading.Thread | None = None
+        self._recognizer = None   # created and calibrated once, then reused for every question
+        self._mic_index: int | None = None
         if not enabled:
             return
         if sys.platform == "win32" and shutil.which("powershell"):
@@ -37,7 +43,50 @@ class Voice:
         except Exception as exc:  # missing package or no audio device
             print(f"[voice] text-to-speech unavailable ({exc}); continuing in text mode.")
 
+    def say_async(self, text: str) -> None:
+        """Queue text to be spoken in the background, so ADAM can start talking while it is still writing.
+        While one chunk is being spoken, later chunks pile up and are spoken together (no gaps between sentences)."""
+        if not self._tts:
+            return
+        if self._worker is None:
+            self._worker = threading.Thread(target=self._speak_queue, daemon=True)
+            self._worker.start()
+        self._queue.put(text)
+
+    def wait(self) -> None:
+        """Block until everything queued has been spoken (so the microphone does not hear ADAM's own voice)."""
+        if self._worker is not None:
+            self._queue.join()
+
+    def _speak_queue(self) -> None:
+        while True:
+            chunk = self._queue.get()
+            taken = 1
+            try:
+                while True:  # take whatever else has arrived meanwhile and say it in one go
+                    chunk += " " + self._queue.get_nowait()
+                    taken += 1
+            except queue.Empty:
+                pass
+            try:
+                self._say_now(chunk)
+            finally:
+                for _ in range(taken):
+                    self._queue.task_done()
+
     def say(self, text: str) -> None:
+        """Speak and wait until done (after anything already queued)."""
+        self.wait()
+        self._say_now(text)
+
+    def deliver(self, answer: str, already_spoken: bool) -> None:
+        """Finish a reply: if it was spoken live while streaming just wait for the voice, otherwise speak it now."""
+        if already_spoken:
+            self.wait()
+        else:
+            self.say(answer)
+
+    def _say_now(self, text: str) -> None:
         if not self._tts:
             return
         plain = re.sub(r"https?://\S+", "link", text)
@@ -73,20 +122,26 @@ class Voice:
             import speech_recognition as sr
         except ImportError:
             return None
-        rec = sr.Recognizer()
-        # Wait this long in silence before deciding you've finished (default 2 s; ADAM_PAUSE_SECONDS).
-        rec.pause_threshold = float(os.getenv("ADAM_PAUSE_SECONDS", "2.0"))
-        rec.non_speaking_duration = min(1.0, rec.pause_threshold)
+        # Silence this long means you have finished (ADAM_PAUSE_SECONDS). It is also dead time added to every
+        # question, so keep it as short as your speaking rhythm allows.
+        pause = float(os.getenv("ADAM_PAUSE_SECONDS", "1.2"))
         mic_index = os.getenv("ADAM_MIC_INDEX")
         try:
+            rec = self._recognizer
+            first_time = rec is None
+            if first_time:
+                rec = self._recognizer = sr.Recognizer()
+            rec.pause_threshold = pause
+            rec.non_speaking_duration = min(0.5, pause)
             with sr.Microphone(device_index=int(mic_index) if mic_index else None) as mic:
-                rec.adjust_for_ambient_noise(mic, duration=1.0)
-                # Never let a noisy room push the threshold so high that normal speech is ignored.
-                rec.energy_threshold = min(rec.energy_threshold, 1500)
-                # Keep the threshold fixed while you talk: a "dynamic" one creeps up mid-sentence
-                # and makes normal speech look like silence, which cut commands off early.
-                rec.dynamic_energy_threshold = False
-                print("🎙  Listening... speak now (pause for 2 seconds when you're done)")
+                if first_time:  # measure the room's noise once, not before every question (it cost about a second each time)
+                    rec.adjust_for_ambient_noise(mic, duration=0.7)
+                    # Never let a noisy room push the threshold so high that normal speech is ignored.
+                    rec.energy_threshold = min(rec.energy_threshold, 1500)
+                    # Keep the threshold fixed while you talk: a "dynamic" one creeps up mid-sentence
+                    # and makes normal speech look like silence, which cut commands off early.
+                    rec.dynamic_energy_threshold = False
+                print(f"🎙  Listening... speak now (pause for {pause:g} s when you're done)")
                 audio = rec.listen(mic, timeout=15, phrase_time_limit=60)
             return rec.recognize_google(audio, language=os.getenv("ADAM_VOICE_LANG", "en-IN"))
         except sr.WaitTimeoutError:

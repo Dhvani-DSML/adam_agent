@@ -16,7 +16,7 @@ from datetime import datetime, timedelta
 from .agent import Agent
 from .config import Settings
 from .display import Display
-from .memory import JsonStore, Reminders
+from .memory import Reminders, make_store
 from .voice import Voice
 
 ALERT_COOLDOWN = timedelta(minutes=30)
@@ -41,8 +41,8 @@ class Watcher:
     def __init__(self, agent: Agent, settings: Settings, display: Display, voice: Voice):
         self.agent, self.settings, self.display, self.voice = agent, settings, display, voice
         self.reminders = Reminders(settings.data_dir)
-        self.state = JsonStore(settings.data_dir / "watch_state.json",
-                               {"seen_files": {}, "last_alert": {}, "last_briefing": ""})
+        self.state = make_store(settings.data_dir, "watch_state",
+                                {"seen_files": {}, "last_alert": {}, "last_briefing": ""})
         self.inbox = settings.workspace / settings.watch_dir
 
     # -------------------------------------------------------------- perceive
@@ -142,7 +142,7 @@ class Watcher:
             goal = (f"[Autonomous trigger] System alert: {event['text']}. Snapshot: {json.dumps(event['snapshot'])}. "
                     "Investigate with your tools if useful and give the user a short, specific recommendation.")
         result = self.agent.run(goal)
-        self.voice.say(result.answer)
+        self.voice.deliver(result.answer, result.streamed)
 
     def loop(self) -> None:
         brief = f" Email briefing daily at {self.settings.briefing_time}." if self.settings.briefing_time else ""

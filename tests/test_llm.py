@@ -20,7 +20,28 @@ def ok(content=None, tool_calls=None):
                  "usage": {"prompt_tokens": 7, "completion_tokens": 3, "total_tokens": 10}}
 
 
+def chunk(delta, finish=None):
+    return {"id": "x", "object": "chat.completion.chunk", "created": 0, "model": "m",
+            "choices": [{"index": 0, "delta": delta, "finish_reason": finish}]}
+
+
+def tool_delta(index, **fields):
+    return chunk({"tool_calls": [{"index": index, "type": "function", **fields}]})
+
+
+SSE = "text/event-stream"
 ROUTES = {
+    "stream-text": (SSE, [chunk({"role": "assistant", "content": "Hel"}), chunk({"content": "lo there."}), chunk({}, "stop")]),
+    "stream-finish": (SSE, [tool_delta(0, id="f1", function={"name": "finish", "arguments": ""}),
+                            tool_delta(0, function={"arguments": '{"answer": "Hi '}),
+                            tool_delta(0, function={"arguments": '\\"you\\"\\nbye'}),
+                            tool_delta(0, function={"arguments": '"}'}), chunk({}, "tool_calls")]),
+    # Gemini numbers every parallel call 0; the thought signature rides on the call chunk.
+    "stream-gemini": (SSE, [tool_delta(0, id="g1", function={"name": "get_time", "arguments": "{}"},
+                                       extra_content={"google": {"thought_signature": "sigA"}}),
+                            tool_delta(0, id="g2", function={"name": "get_weather", "arguments": '{"place": "Pune"}'}),
+                            chunk({}, "tool_calls")]),
+    "no-stream": (400, {"error": {"message": "stream is not supported", "code": 400}}),
     "retired-model": (404, {"error": {"message": "This model is no longer available to new users", "code": 404}}),
     # Gemini's real shape: a JSON *list*, so the SDK's error message is only "Error code: 429".
     "empty-model": (429, [{"error": {"code": 429, "status": "RESOURCE_EXHAUSTED", "message":
@@ -41,9 +62,14 @@ def server():
             seen.append(body["model"])
             bodies.append(body)
             status, payload = ROUTES[body["model"]]
-            data = json.dumps(payload).encode()
-            self.send_response(status)
-            self.send_header("Content-Type", "application/json")
+            if body["model"] == "no-stream" and not body.get("stream"):
+                status, payload = ok("plain reply")
+            if status == SSE:
+                data = "".join(f"data: {json.dumps(c)}\n\n" for c in payload).encode() + b"data: [DONE]\n\n"
+            else:
+                data = json.dumps(payload).encode()
+            self.send_response(200 if status == SSE else status)
+            self.send_header("Content-Type", SSE if status == SSE else "application/json")
             self.send_header("Content-Length", str(len(data)))
             self.end_headers()
             self.wfile.write(data)
@@ -107,3 +133,33 @@ def test_provider_extra_fields_are_echoed_back(server):
     llm.chat(history)
     sent = bodies[-1]["messages"][1]["tool_calls"][0]
     assert sent["extra_content"] == {"google": {"thought_signature": "sig123"}}
+
+
+def test_streams_text_as_it_arrives(server):
+    url, _, _ = server
+    pieces = []
+    reply = LLMClient(url, "k", "stream-text").chat([{"role": "user", "content": "hi"}], on_text=pieces.append)
+    assert pieces == ["Hel", "lo there."] and reply.content == "Hello there." and not reply.tool_calls
+
+
+def test_streams_the_text_of_a_finish_answer_while_its_arguments_arrive(server):
+    url, _, _ = server
+    pieces = []
+    reply = LLMClient(url, "k", "stream-finish").chat([{"role": "user", "content": "hi"}], on_text=pieces.append)
+    assert "".join(pieces) == 'Hi "you"\nbye' and len(pieces) >= 2           # shown piece by piece, escapes decoded
+    call = reply.tool_calls[0]
+    assert call.name == "finish" and call.parsed_args() == {"answer": 'Hi "you"\nbye'} and call.id == "f1"
+
+
+def test_streamed_parallel_calls_keep_their_ids_and_thought_signature(server):
+    url, _, _ = server
+    reply = LLMClient(url, "k", "stream-gemini").chat([{"role": "user", "content": "hi"}], on_text=lambda _: None)
+    assert [(c.id, c.name) for c in reply.tool_calls] == [("g1", "get_time"), ("g2", "get_weather")]
+    assert reply.tool_calls[0].extra == {"google": {"thought_signature": "sigA"}}
+
+
+def test_falls_back_to_normal_replies_when_streaming_is_rejected(server):
+    url, seen, _ = server
+    llm = LLMClient(url, "k", "no-stream")
+    assert llm.chat([{"role": "user", "content": "hi"}], on_text=lambda _: None).content == "plain reply"
+    assert llm.streaming is False and seen == ["no-stream", "no-stream"]

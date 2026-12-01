@@ -25,7 +25,9 @@ class Display:
     def tool_call(self, step: int, name: str, args: dict) -> None: ...
     def observation(self, text: str) -> None: ...
     def review(self, approved: bool, feedback: str) -> None: ...
-    def answer(self, text: str, stats: str) -> None: ...
+    def answer(self, text: str, stats: str, streamed: bool = False) -> None: ...
+    def stream_text(self, piece: str) -> None: ...
+    def stream_end(self) -> None: ...
     def info(self, text: str, style: str = "dim") -> None: ...
 
     def confirm(self, name: str, args: dict) -> bool:
@@ -41,6 +43,7 @@ class RichDisplay(Display):
 
         self.console = Console()
         self.verbose = verbose
+        self._streaming = False
 
     def goal(self, goal: str) -> None:
         from rich.markup import escape
@@ -69,10 +72,25 @@ class RichDisplay(Display):
         mark = "[green]approved[/]" if approved else "[yellow]sent back[/]"
         self.console.print(f"[bold]🪞 Self-review:[/] {mark} [dim]{_short(feedback, 300)}[/]")
 
-    def answer(self, text: str, stats: str) -> None:
+    def stream_text(self, piece: str) -> None:
+        """Text arriving live from the model: print it as it comes, with no Markdown rendering."""
+        if not self._streaming:
+            self._streaming = True
+            self.console.print("[bold green]ADAM:[/] ", end="")
+        self.console.print(piece, end="", markup=False, highlight=False, soft_wrap=True)
+
+    def stream_end(self) -> None:
+        if self._streaming:
+            self._streaming = False
+            self.console.print()
+
+    def answer(self, text: str, stats: str, streamed: bool = False) -> None:
         from rich.markdown import Markdown
         from rich.panel import Panel
 
+        if streamed:  # the text was already printed live: only add the timing footer
+            self.console.print(f"[dim]{_short(stats, 300)}[/]")
+            return
         self.console.print(Panel(Markdown(text), title="[bold green]ADAM", subtitle=f"[dim]{_short(stats, 200)}", border_style="green"))
 
     def info(self, text: str, style: str = "dim") -> None:

@@ -11,6 +11,7 @@ import json
 import re
 import time
 import uuid
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -87,6 +88,42 @@ def _retry_after(exc: Exception) -> float | None:
     return float(m.group(1)) if m else None
 
 
+class _AnswerStream:
+    """Pulls the text of `finish(answer="...")` out of tool-call arguments while they are still arriving,
+    so the final answer can be shown and spoken live instead of after the whole reply is complete."""
+
+    KEY = re.compile(r'"answer"\s*:\s*"')
+
+    def __init__(self, emit: Callable[[str], None]):
+        self.emit, self.buf, self.sent = emit, "", 0
+
+    def feed(self, piece: str) -> None:
+        self.buf += piece
+        m = self.KEY.search(self.buf)
+        if not m:
+            return
+        raw = self.buf[m.end():]
+        i = 0
+        while i < len(raw):  # stop at the closing quote; cut off an escape sequence that is still incomplete
+            if raw[i] == "\\":
+                if i + 1 >= len(raw) or (raw[i + 1] == "u" and i + 6 > len(raw)):
+                    raw = raw[:i]
+                    break
+                i += 2
+                continue
+            if raw[i] == '"':
+                raw = raw[:i]
+                break
+            i += 1
+        try:
+            text = json.loads(f'"{raw}"')
+        except ValueError:
+            return
+        if len(text) > self.sent:
+            self.emit(text[self.sent:])
+            self.sent = len(text)
+
+
 class LLMClient:
     def __init__(self, base_url: str, api_key: str, model: str, temperature: float = 0.2, max_retries: int = 5,
                  fallback_models: list[str] | None = None):
@@ -102,11 +139,14 @@ class LLMClient:
         self.total_prompt_tokens = 0
         self.total_completion_tokens = 0
         self.calls = 0
+        self.streaming = True  # switched off automatically if the provider cannot stream
 
-    def _create(self, messages: list[dict[str, Any]], tools: list[dict[str, Any]] | None):
+    def _create(self, messages: list[dict[str, Any]], tools: list[dict[str, Any]] | None, stream: bool = False):
         import openai
 
         kwargs: dict[str, Any] = {"model": self.model, "messages": messages, "temperature": self.temperature}
+        if stream:
+            kwargs["stream"] = True
         if tools:
             kwargs["tools"] = tools
             kwargs["tool_choice"] = "auto"
@@ -144,9 +184,24 @@ class LLMClient:
             return "Set LLM_MODEL in .env to a model your provider offers."
         return "Set LLM_MODEL in .env to one of: " + ", ".join(ids[:40])
 
-    def chat(self, messages: list[dict[str, Any]], tools: list[dict[str, Any]] | None = None) -> LLMReply:
+    def chat(self, messages: list[dict[str, Any]], tools: list[dict[str, Any]] | None = None,
+             on_text: Callable[[str], None] | None = None) -> LLMReply:
+        """One model call. With `on_text`, the reply is streamed: text (including the text of a
+        `finish` answer) is passed to the callback as it is generated, which cuts the wait for the first words."""
+        stream = on_text is not None and self.streaming
         while True:
             try:
+                if stream:
+                    try:
+                        return self._chat_stream(messages, tools, on_text)
+                    except LLMError as exc:
+                        if exc.switchable:  # retired model / used-up quota: the model-fallback logic below handles it
+                            raise
+                        print(f"[llm] streaming was rejected ({exc}); using normal replies.")
+                        self.streaming = stream = False
+                    except Exception as exc:  # a provider that cannot stream: carry on without it
+                        print(f"[llm] streaming unavailable ({type(exc).__name__}); using normal replies.")
+                        self.streaming = stream = False
                 resp = self._create(messages, tools)
                 break
             except LLMError as exc:
@@ -172,3 +227,36 @@ class LLMClient:
             self.total_prompt_tokens += reply.prompt_tokens
             self.total_completion_tokens += reply.completion_tokens
         return reply
+
+    def _chat_stream(self, messages: list[dict[str, Any]], tools: list[dict[str, Any]] | None,
+                     on_text: Callable[[str], None]) -> LLMReply:
+        content: list[str] = []
+        slots: list[dict[str, Any]] = []
+        for chunk in self._create(messages, tools, stream=True):
+            if not chunk.choices:
+                continue
+            delta = chunk.choices[0].delta
+            if delta.content:
+                content.append(delta.content)
+                on_text(delta.content)
+            for tc in delta.tool_calls or []:
+                index = tc.index or 0
+                # Some providers (Gemini) number every parallel call 0, so a new id means a new call.
+                slot = next((x for x in slots if x["index"] == index and (not tc.id or not x["id"] or tc.id == x["id"])), None)
+                if slot is None:
+                    slot = {"index": index, "id": tc.id, "name": "", "arguments": "", "extra": None, "answer": None}
+                    slots.append(slot)
+                slot["id"] = slot["id"] or tc.id
+                if tc.function and tc.function.name and not slot["name"]:
+                    slot["name"] = tc.function.name
+                    if slot["name"] == "finish":
+                        slot["answer"] = _AnswerStream(on_text)
+                if tc.function and tc.function.arguments:
+                    slot["arguments"] += tc.function.arguments
+                    if slot["answer"]:
+                        slot["answer"].feed(tc.function.arguments)
+                slot["extra"] = slot["extra"] or tc.model_dump().get("extra_content")
+        self.calls += 1
+        calls = [ToolCall(id=x["id"] or f"call_{uuid.uuid4().hex[:12]}", name=x["name"], arguments=x["arguments"] or "{}",
+                          extra=x["extra"]) for x in slots if x["name"]]
+        return LLMReply(content="".join(content) or None, tool_calls=calls)

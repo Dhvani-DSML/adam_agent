@@ -14,6 +14,7 @@ a vector DB is a contained change in `relevant()`.
 from __future__ import annotations
 
 import json
+import os
 import re
 import threading
 from datetime import datetime
@@ -48,9 +49,42 @@ class JsonStore:
             tmp.replace(self.path)  # atomic: never leaves a half-written file
 
 
+class RedisStore:
+    """The same interface as JsonStore (`data`, `reload()`, `save()`), but kept in Redis.
+    Switch on with ADAM_REDIS_URL, for example redis://localhost:6379/0. Needs `pip install redis`."""
+
+    def __init__(self, url: str, key: str, default: Any):
+        import redis  # optional dependency, imported only when Redis is actually used
+
+        self._redis = redis.Redis.from_url(url, decode_responses=True, socket_connect_timeout=3)
+        self._redis.ping()  # fail now (and fall back to files) rather than in the middle of a run
+        self.key = key
+        self.data = default
+        self.reload()
+
+    def reload(self) -> None:
+        raw = self._redis.get(self.key)
+        if raw is not None:
+            self.data = json.loads(raw)
+
+    def save(self) -> None:
+        self._redis.set(self.key, json.dumps(self.data, ensure_ascii=False))
+
+
+def make_store(data_dir: Path, name: str, default: Any) -> JsonStore | RedisStore:
+    """Where ADAM keeps one piece of state: Redis if ADAM_REDIS_URL is set (and reachable), else a JSON file."""
+    url = os.getenv("ADAM_REDIS_URL", "").strip()
+    if url:
+        try:
+            return RedisStore(url, f"{os.getenv('ADAM_REDIS_PREFIX', 'adam')}:{name}", default)
+        except Exception as exc:  # no `redis` package, server down, bad URL: never lose memory over it
+            print(f"[memory] Redis unavailable ({type(exc).__name__}: {exc}); using JSON files in {data_dir} instead.")
+    return JsonStore(data_dir / f"{name}.json", default)
+
+
 class Memory:
     def __init__(self, data_dir: Path):
-        self.store = JsonStore(data_dir / "memory.json", {"facts": [], "episodes": []})
+        self.store = make_store(data_dir, "memory", {"facts": [], "episodes": []})
 
     @property
     def facts(self) -> list[dict]:
@@ -108,7 +142,7 @@ class Memory:
 
 class Reminders:
     def __init__(self, data_dir: Path):
-        self.store = JsonStore(data_dir / "reminders.json", [])
+        self.store = make_store(data_dir, "reminders", [])
 
     def add(self, text: str, due: datetime) -> dict:
         self.store.reload()

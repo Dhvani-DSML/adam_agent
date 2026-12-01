@@ -21,7 +21,7 @@ from __future__ import annotations
 from datetime import datetime
 from pathlib import Path
 
-from .memory import JsonStore, _tokens
+from .memory import _tokens, make_store
 
 MAX_LESSONS = 60
 DROP_BELOW = -2          # a lesson rated this badly is forgotten
@@ -31,7 +31,7 @@ BASELINE_ALPHA = 0.1     # weight of each new reading in the rolling baseline
 
 class Lessons:
     def __init__(self, data_dir: Path):
-        self.store = JsonStore(data_dir / "lessons.json", {"lessons": []})
+        self.store = make_store(data_dir, "lessons", {"lessons": []})
 
     @property
     def items(self) -> list[dict]:
@@ -111,7 +111,7 @@ class EnvProfile:
     """What this machine is like: which tools work here, and its normal resource levels."""
 
     def __init__(self, data_dir: Path):
-        self.store = JsonStore(data_dir / "environment.json", {"tools": {}, "baseline": {}})
+        self.store = make_store(data_dir, "environment", {"tools": {}, "baseline": {}})
 
     # ---- tools that work (or not) on this machine
     def record_tool(self, name: str, result: str) -> None:

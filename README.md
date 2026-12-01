@@ -74,7 +74,7 @@ adam-agent/
 ├── adam/
 │   ├── agent.py        # the agent loop: plan → act → observe → reflect, guardrails
 │   ├── llm.py          # OpenAI-compatible client (retries, backoff, token counts)
-│   ├── memory.py       # long-term facts, episodes, reminders (JSON on disk)
+│   ├── memory.py       # long-term facts, episodes, reminders (JSON on disk, or Redis)
 │   ├── learning.py     # lessons from feedback + environment profile (adaptive thresholds, failing tools)
 │   ├── watch.py        # proactive mode: perceive environment, trigger autonomous runs
 │   ├── display.py      # terminal UI (Rich); swappable
@@ -89,10 +89,11 @@ adam-agent/
 │       ├── system.py   # time, system_status, calculator, run_python, open_url
 │       ├── mail.py     # read_emails (Gmail IMAP, read-only) and send_email (Gmail SMTP or a pre-filled draft)
 │       └── personal.py # remember/recall/forget, reminders, ask_user
-├── tests/              # 43 offline tests (scripted fake LLM + fake API server)
+├── tests/              # 54 offline tests (scripted fake LLM + fake API server)
 ├── examples/           # sample file for the watch-mode demo
 ├── .env.example
-└── requirements.txt
+├── requirements.txt
+└── requirements-redis.txt   # optional: pip install redis
 ```
 
 ---
@@ -176,7 +177,7 @@ Outlook.com inboxes can't be read with an app password (Microsoft requires OAuth
 ### 6. Check the installation
 
 ```bash
-python -m pytest -q          # 43 tests, no API key or internet needed
+python -m pytest -q          # 54 tests, no API key or internet needed
 ```
 
 ---
@@ -245,6 +246,11 @@ All settings are optional environment variables (see `.env.example`).
 | `ADAM_WORKSPACE` | `workspace` | the only folder the file tools can access |
 | `ADAM_AUTO_APPROVE` | | comma-separated risky tools to allow without asking, e.g. `run_python` |
 | `ADAM_VOICE` | `0` | `1` to speak answers |
+| `ADAM_STREAM` | `1` | show (and speak) the answer while the model is still writing it; `0` turns it off |
+| `ADAM_REVIEW` | `auto` | self-review of answers: `auto` reviews only after actions or long tool chains, `always`, or `never` |
+| `ADAM_PAUSE_SECONDS` | `1.2` | silence that ends a spoken command |
+| `ADAM_REDIS_URL` | | e.g. `redis://localhost:6379/0`: keep memory, reminders, lessons and environment profile in Redis instead of `data/*.json` |
+| `ADAM_REDIS_PREFIX` | `adam` | key prefix used in Redis |
 | `ADAM_WATCH_INTERVAL` | `20` | seconds between checks in watch mode |
 | `ADAM_WATCH_DIR` | `inbox` | watched folder inside the workspace |
 | `ADAM_BRIEFING_TIME` | `08:00` | time of the daily email briefing in watch mode (empty turns it off) |
@@ -258,6 +264,17 @@ All settings are optional environment variables (see `.env.example`).
 2. Type `/bad always give temperatures in Celsius`. ADAM answers "Saved as a lesson." and `/lessons` lists it.
 3. Ask `What's the weather in Goa?` (even in a new session). The lesson is in the prompt, and the answer is in Celsius.
 4. Everything it learned is in `data/lessons.json` and `data/environment.json`: plain JSON you can read, edit or delete.
+
+### Speed
+
+- **Streaming.** Text appears (and is spoken, sentence by sentence) as the model generates it, including the text of the final answer. If the provider cannot stream, ADAM falls back to normal replies automatically.
+- **Smart review.** The separate self-review call is skipped for simple read-only lookups and for answers already streamed; it still runs after actions (sending email, writing files, running code) and long tool chains. Use `ADAM_REVIEW=always` for maximum caution.
+- **Voice.** The microphone is calibrated once, and the end-of-speech pause is 1.2 s by default.
+- **Where the time goes.** Every answer ends with a footer such as `first words 1.1s · model 2.4s (2 calls) · tools 0.8s · review 0.0s`, and the same numbers are in the run log.
+
+### Memory storage
+
+Memory is plain JSON in `data/` by default: `memory.json` (facts and past goals), `reminders.json`, `lessons.json`, `environment.json`. Relevant facts, the last episodes, lessons and environment notes are put into the prompt on every run. To use Redis instead: `pip install -r requirements-redis.txt`, then set `ADAM_REDIS_URL`. If Redis is unreachable ADAM prints a note and uses the JSON files.
 
 ## Design decisions
 

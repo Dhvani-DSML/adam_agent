@@ -21,7 +21,8 @@ import json
 import re
 import time
 from collections import Counter
-from dataclasses import dataclass
+from collections.abc import Callable
+from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import Any
 
@@ -73,6 +74,45 @@ Reply with JSON only: {"approved": true or false, "feedback": "one or two senten
 
 CONTROL_TOOLS = ("make_plan", "finish")
 
+# Tools that only look at things. A run that used nothing else is a simple lookup, where the
+# extra reviewer call (about a second or two) costs more than it protects (ADAM_REVIEW=auto).
+READ_ONLY_TOOLS = frozenset({"get_time", "calculator", "web_search", "read_webpage", "get_weather", "list_files",
+                             "read_file", "system_status", "recall", "list_reminders", "read_emails", "ask_user"})
+AUTO_REVIEW_AFTER_CALLS = 4   # ...unless it took this many tool calls: long chains are worth checking
+MIN_SPOKEN_CHARS = 25         # speak streamed text in chunks at least this long, so the voice does not stutter
+
+_SENTENCE_END = re.compile(r".+?[.!?](?=\s)", re.S)
+
+
+class _LiveText:
+    """Receives streamed text during one model call: shows it immediately and passes finished sentences to the voice."""
+
+    def __init__(self, agent: Agent):
+        self.agent, self.chars, self._buf, self._pending = agent, 0, "", ""
+
+    def write(self, piece: str) -> None:
+        if not self.chars:
+            self.agent._first_text = self.agent._first_text or time.time() - self.agent._started
+        self.chars += len(piece)
+        self.agent.display.stream_text(piece)
+        if self.agent.speak is None:
+            return
+        self._buf += piece
+        pos = 0
+        for m in _SENTENCE_END.finditer(self._buf):
+            self._pending += m.group() + " "
+            pos = m.end()
+            if len(self._pending) >= MIN_SPOKEN_CHARS:
+                self.agent.speak(self._pending)
+                self._pending = ""
+        self._buf = self._buf[pos:]
+
+    def close(self) -> None:
+        if self.chars:
+            self.agent.display.stream_end()
+        if self.agent.speak is not None and (self._pending + self._buf).strip():
+            self.agent.speak(self._pending + self._buf)
+
 
 def calendar_line(days: int = 8) -> str:
     """'Tue 01 Dec 2026, Wed 02 Dec 2026, ...': models are unreliable at weekday arithmetic, so we give it to them."""
@@ -107,6 +147,8 @@ class RunResult:
     reflections: int
     seconds: float
     trace_file: str
+    streamed: bool = False            # the answer was already shown (and spoken) live while it was written
+    timing: dict = field(default_factory=dict)
 
 
 class Agent:
@@ -122,6 +164,11 @@ class Agent:
         self.tools = build_registry(self.ctx)
         self.lessons = Lessons(settings.data_dir)
         self.env = EnvProfile(settings.data_dir)
+        self.speak: Callable[[str], None] | None = None   # set by the CLI in voice mode: speaks streamed text
+        self._started = time.time()
+        self._first_text: float | None = None
+        self._timing: dict[str, float] = {}
+        self._used_tools: set[str] = set()
         self.last_run: dict | None = None   # what /good and /bad rate: the goal, answer and lessons used
         self._lesson_ids: list[int] = []
         self._rejections: list[str] = []
@@ -171,6 +218,8 @@ class Agent:
         self.plan = []
         self._actions = 0
         self._rejections = []
+        self._started, self._first_text, self._used_tools = start, None, set()
+        self._timing = {"model": 0.0, "tools": 0.0, "review": 0.0, "model_calls": 0}
         self.display.goal(goal)
         messages: list[dict[str, Any]] = [
             {"role": "system", "content": self._system_prompt(goal)},
@@ -186,14 +235,23 @@ class Agent:
 
         for step in range(1, self.settings.max_steps + 1):
             self._compact(messages)
+            live = _LiveText(self) if self.settings.stream and not self._review_needed() else None
+            t0 = time.time()
             try:
-                reply: LLMReply = self.llm.chat(messages, schemas)
+                reply: LLMReply = self.llm.chat(messages, schemas, on_text=live.write) if live else self.llm.chat(messages, schemas)
             except Exception as exc:  # record why the run stopped, then let the caller report it
                 trace.log("error", step=step, error=str(exc))
                 trace.md(f"\n**Run stopped at step {step}: LLM error:** {exc}\n")
                 raise
+            finally:
+                if live:
+                    live.close()
+            self._timing["model"] += time.time() - t0
+            self._timing["model_calls"] += 1
+            streamed = bool(live and live.chars)
             messages.append(reply.as_message())
-            trace.log("llm", step=step, content=reply.content, prompt_tokens=reply.prompt_tokens,
+            trace.log("llm", step=step, seconds=round(time.time() - t0, 2), streamed=streamed, content=reply.content,
+                      prompt_tokens=reply.prompt_tokens,
                       tool_calls=[{"name": c.name, "arguments": c.arguments} for c in reply.tool_calls])
 
             if not reply.tool_calls:
@@ -202,25 +260,26 @@ class Agent:
                 if not text:
                     messages.append({"role": "user", "content": "Continue: use a tool, or call `finish` with your answer."})
                     continue
-                feedback = self._review(goal, messages, text, reflections, trace)
+                feedback = None if streamed else self._review(goal, messages, text, reflections, trace)
                 if feedback is None:
-                    return self._done(goal, text, "done", step, n_tool_calls, reflections, start, trace)
+                    return self._done(goal, text, "done", step, n_tool_calls, reflections, start, trace, streamed)
                 reflections += 1
                 messages.append({"role": "user", "content": f"[Self-review] Not done yet: {feedback} Fix this, then call `finish`."})
                 continue
 
-            if reply.content:
+            if reply.content and not streamed:
                 self.display.thought(reply.content)
                 trace.md(f"\n> 💭 {reply.content.strip()}\n")
 
             for call in reply.tool_calls:
                 if call.name == "finish":
                     answer = self._finish_answer(call)
-                    feedback = self._review(goal, messages, answer, reflections, trace) if answer else "The answer was empty."
+                    feedback = ("The answer was empty." if not answer
+                                else None if streamed else self._review(goal, messages, answer, reflections, trace))
                     if feedback is None:
                         # Close the open tool call so the transcript stays valid, then stop.
                         messages.append({"role": "tool", "tool_call_id": call.id, "content": "Delivered."})
-                        return self._done(goal, answer, "done", step, n_tool_calls, reflections, start, trace)
+                        return self._done(goal, answer, "done", step, n_tool_calls, reflections, start, trace, streamed)
                     reflections += 1
                     result = f"Self-review rejected this answer: {feedback} Address it, then call finish again."
                 else:
@@ -245,11 +304,13 @@ class Agent:
             return result
 
         self._actions += 1
+        self._used_tools.add(call.name)
         self.display.tool_call(self._actions, call.name, args)
         key = call.name + json.dumps(args, sort_keys=True)
         seen[key] += 1
         tool = self.tools.get(call.name)
 
+        t0 = time.time()
         if seen[key] > 2 and call.name != "make_plan":
             result = ("ERROR: you have made this exact call several times already. It will not give a new result; "
                       "change your approach or finish with what you have.")
@@ -258,6 +319,7 @@ class Agent:
         else:
             result = self._run_tool(call.name, args)
 
+        self._timing["tools"] += time.time() - t0
         limit = self.settings.tool_output_chars
         if len(result) > limit:
             result = result[:limit] + f"\n...[truncated {len(result) - limit} characters]"
@@ -297,8 +359,9 @@ class Agent:
     # ---------------------------------------------------------------- reflect
     def _review(self, goal: str, messages: list[dict], answer: str, reflections: int, trace: Trace) -> str | None:
         """Ask a critic to check the answer against the goal and the evidence. None means approved."""
-        if reflections >= self.settings.max_reflections:
+        if reflections >= self.settings.max_reflections or not self._review_needed():
             return None
+        t0 = time.time()
         log = []
         for m in messages:
             for c in m.get("tool_calls") or []:
@@ -309,6 +372,7 @@ class Agent:
                   + f"\n\nPROPOSED FINAL ANSWER:\n{answer}")
         system = REVIEW_PROMPT.replace("{today}", datetime.now().strftime("%A %d %B %Y")).replace("{calendar}", calendar_line())
         reply = self.llm.chat([{"role": "system", "content": system}, {"role": "user", "content": prompt}], None)
+        self._timing["review"] += time.time() - t0
         verdict = self._parse_review(reply.content or "")
         trace.log("review", approved=verdict["approved"], feedback=verdict["feedback"])
         trace.md(f"\n**🪞 Self-review:** {'approved' if verdict['approved'] else 'sent back'}: {verdict['feedback']}\n")
@@ -316,6 +380,14 @@ class Agent:
         if not verdict["approved"] and verdict["feedback"]:
             self._rejections.append(verdict["feedback"])
         return None if verdict["approved"] else verdict["feedback"] or "The reviewer found the answer incomplete."
+
+    def _review_needed(self) -> bool:
+        """ADAM_REVIEW: `always`, `never`, or `auto` (review runs that changed something or took many steps)."""
+        mode = self.settings.review
+        if mode in ("always", "never"):
+            return mode == "always"
+        acted = self._used_tools - READ_ONLY_TOOLS - set(CONTROL_TOOLS)
+        return bool(acted) or self._actions >= AUTO_REVIEW_AFTER_CALLS
 
     @staticmethod
     def _parse_review(text: str) -> dict:
@@ -341,8 +413,14 @@ class Agent:
                 messages[i]["content"] = content[:500] + "\n...[older observation trimmed to save context]"
 
     # ------------------------------------------------------------------- done
+    def _latency(self) -> str:
+        t = self._timing
+        first = f"first words {self._first_text:.1f}s · " if self._first_text is not None else ""
+        return (f"{first}model {t['model']:.1f}s ({int(t['model_calls'])} calls) · tools {t['tools']:.1f}s"
+                + (f" · review {t['review']:.1f}s" if t["review"] else ""))
+
     def _done(self, goal: str, answer: str, status: str, steps: int, calls: int, reflections: int,
-              start: float, trace: Trace) -> RunResult:
+              start: float, trace: Trace, streamed: bool = False) -> RunResult:
         secs = time.time() - start
         self.memory.add_episode(goal, answer.replace("\n", " "), steps)
         if status == "done" and self._rejections:
@@ -350,11 +428,13 @@ class Agent:
             self.lessons.add(f'For goals like "{goal[:80]}": a first answer was sent back because: '
                              f"{self._rejections[0]} Check this before finishing.", "reviewer")
         self.last_run = {"goal": goal, "answer": answer, "lessons": list(self._lesson_ids)}
-        result = RunResult(goal, answer, status, steps, calls, reflections, round(secs, 1), str(trace.markdown))
+        timing = {**{k: round(v, 2) for k, v in self._timing.items()}, "first_text": self._first_text}
+        result = RunResult(goal, answer, status, steps, calls, reflections, round(secs, 1), str(trace.markdown),
+                           streamed, timing)
         trace.log("finish", status=status, answer=answer, steps=steps, tool_calls=calls, reflections=reflections,
-                  seconds=result.seconds, prompt_tokens=getattr(self.llm, "total_prompt_tokens", None),
+                  seconds=result.seconds, timing=timing, prompt_tokens=getattr(self.llm, "total_prompt_tokens", None),
                   completion_tokens=getattr(self.llm, "total_completion_tokens", None))
         trace.md(f"\n## Final answer ({status})\n\n{answer}\n\n---\n_{steps} steps · {calls} tool calls · "
                  f"{reflections} self-review rejections · {secs:.0f}s_\n")
-        self.display.answer(answer, f"{steps} steps · {calls} tools · {secs:.0f}s · log: {trace.markdown}")
+        self.display.answer(answer, f"{steps} steps · {calls} tools · {secs:.1f}s · {self._latency()} · log: {trace.markdown}", streamed)
         return result

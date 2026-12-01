@@ -53,6 +53,8 @@ class Settings:
     watch_interval: int = 20       # seconds between environment checks in watch mode
     watch_dir: str = "inbox"       # sub-folder of the workspace watched for new files
     briefing_time: str = "08:00"   # daily email briefing in watch mode (HH:MM, empty = off)
+    review: str = "always"         # self-review: always | never | auto (only runs that changed something)
+    stream: bool = False           # show and speak the answer while it is being written
 
     @classmethod
     def from_env(cls) -> Settings:
@@ -78,6 +80,8 @@ class Settings:
             watch_interval=int(os.getenv("ADAM_WATCH_INTERVAL", "20")),
             watch_dir=os.getenv("ADAM_WATCH_DIR", "inbox"),
             briefing_time=os.getenv("ADAM_BRIEFING_TIME", "08:00").strip(),
+            review=os.getenv("ADAM_REVIEW", "auto").strip().lower(),
+            stream=os.getenv("ADAM_STREAM", "1") != "0",
         )
 
     def ensure_dirs(self) -> None:
