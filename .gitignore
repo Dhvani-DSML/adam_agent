@@ -10,3 +10,4 @@ runs/
 !examples/**
 .ruff_cache/
 mcp_servers.json
+*.whl
