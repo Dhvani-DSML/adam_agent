@@ -22,7 +22,7 @@ except ImportError:  # pragma: no cover
 PROVIDERS: dict[str, tuple[str, str | None, str]] = {
     "openai": ("https://api.openai.com/v1", "OPENAI_API_KEY", "gpt-4o-mini"),
     "gemini": ("https://generativelanguage.googleapis.com/v1beta/openai/", "GEMINI_API_KEY", "gemini-3.8-flash"),
-    "groq": ("https://api.groq.com/openai/v1", "GROQ_API_KEY", "llama-3.3-70b-versatile"),
+    "groq": ("https://api.groq.com/openai/v1", "GROQ_API_KEY", "openai/gpt-oss-120b"),
     "ollama": ("http://localhost:11434/v1", None, "qwen2.5:7b"),
 }
 
@@ -34,7 +34,7 @@ def _csv(value: str) -> set[str]:
 
 def _fallbacks(text: str) -> list:
     """Parse LLM_FALLBACK_MODELS: comma-separated; `model` stays on the current provider, `provider:model`
-    (e.g. `groq:llama-3.3-70b-versatile`, `ollama:qwen2.5:7b`) switches provider. Providers whose API key is
+    (e.g. `groq:openai/gpt-oss-120b`, `ollama:qwen2.5:7b`) switches provider. Providers whose API key is
     missing are skipped, so a half-configured list can never break startup."""
     out: list = []
     for item in (t.strip() for t in text.split(",")):

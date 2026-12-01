@@ -171,9 +171,9 @@ def test_fallback_can_switch_to_another_provider(server, monkeypatch):
     url, seen, _ = server
     monkeypatch.setenv("GROQ_API_KEY", "g")
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)
-    parsed = _fallbacks("plain-model, groq:llama-3.3-70b-versatile, openai:gpt-4o-mini, ollama:qwen2.5:7b")
+    parsed = _fallbacks("plain-model, groq:openai/gpt-oss-120b, openai:gpt-4o-mini, ollama:qwen2.5:7b")
     assert parsed[0] == "plain-model"
-    assert parsed[1][0] == "llama-3.3-70b-versatile" and "groq" in parsed[1][1]      # key present: kept
+    assert parsed[1][0] == "openai/gpt-oss-120b" and "groq" in parsed[1][1]      # key present: kept
     assert parsed[2][0] == "qwen2.5:7b" and len(parsed) == 3                          # openai skipped: no key
     llm = LLMClient(url, "k", "retired-model", fallback_models=[("good-model", url, "other-key")], max_retries=1)
     assert llm.chat([{"role": "user", "content": "hi"}]).tool_calls[0].name == "get_time"

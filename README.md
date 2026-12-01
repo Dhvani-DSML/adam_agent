@@ -287,8 +287,8 @@ All settings are optional environment variables (see `.env.example`).
 | Variable | Default | Meaning |
 |---|---|---|
 | `LLM_PROVIDER` | `gemini` | `gemini`, `openai`, `groq` or `ollama` |
-| `LLM_MODEL` | provider default | e.g. `gemini-3.8-flash`, `gpt-4o-mini`, `llama-3.3-70b-versatile` |
-| `LLM_FALLBACK_MODELS` | | comma-separated fallbacks if the main model is retired or out of quota: a plain name stays on the same provider, `provider:model` switches provider, e.g. `gemini-3.8-flash-lite,groq:llama-3.3-70b-versatile,ollama:qwen2.5:7b` (a provider without its key is skipped) |
+| `LLM_MODEL` | provider default | e.g. `gemini-3.8-flash`, `gpt-4o-mini`, `openai/gpt-oss-120b` |
+| `LLM_FALLBACK_MODELS` | | comma-separated fallbacks if the main model is retired or out of quota: a plain name stays on the same provider, `provider:model` switches provider, e.g. `gemini-3.8-flash-lite,groq:openai/gpt-oss-120b,ollama:qwen2.5:7b` (a provider without its key is skipped) |
 | `LLM_BASE_URL` / `LLM_API_KEY` | | any other OpenAI-compatible endpoint |
 | `ADAM_MAX_STEPS` | `20` | step budget per goal |
 | `ADAM_MAX_REFLECTIONS` | `2` | self-review rounds before accepting |
