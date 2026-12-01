@@ -163,3 +163,18 @@ def test_falls_back_to_normal_replies_when_streaming_is_rejected(server):
     llm = LLMClient(url, "k", "no-stream")
     assert llm.chat([{"role": "user", "content": "hi"}], on_text=lambda _: None).content == "plain reply"
     assert llm.streaming is False and seen == ["no-stream", "no-stream"]
+
+
+def test_fallback_can_switch_to_another_provider(server, monkeypatch):
+    from adam.config import _fallbacks
+
+    url, seen, _ = server
+    monkeypatch.setenv("GROQ_API_KEY", "g")
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    parsed = _fallbacks("plain-model, groq:llama-3.3-70b-versatile, openai:gpt-4o-mini, ollama:qwen2.5:7b")
+    assert parsed[0] == "plain-model"
+    assert parsed[1][0] == "llama-3.3-70b-versatile" and "groq" in parsed[1][1]      # key present: kept
+    assert parsed[2][0] == "qwen2.5:7b" and len(parsed) == 3                          # openai skipped: no key
+    llm = LLMClient(url, "k", "retired-model", fallback_models=[("good-model", url, "other-key")], max_retries=1)
+    assert llm.chat([{"role": "user", "content": "hi"}]).tool_calls[0].name == "get_time"
+    assert seen == ["retired-model", "good-model"] and llm.model == "good-model"

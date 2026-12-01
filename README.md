@@ -22,7 +22,7 @@ Every decision is made by the LLM at run time. There are no canned answers, scri
 | Terminal UI | `rich` |
 | Voice (optional) | `SpeechRecognition` + `PyAudio` with Google's free web speech recogniser for listening; Windows `System.Speech` (PowerShell) or `pyttsx3` for speaking |
 | Config | `python-dotenv` (`.env` file) |
-| Tests | `pytest`, 58 offline tests with a scripted fake model and a local fake HTTP server |
+| Tests | `pytest`, 59 offline tests with a scripted fake model and a local fake HTTP server |
 
 ## What ADAM can do
 
@@ -137,7 +137,7 @@ adam-agent/
 │       ├── calendar.py # list_calendar (private iCal address) and schedule_meeting (pre-filled Google Calendar event)
 │       ├── mail.py     # read_emails (Gmail IMAP, read-only) and send_email (Gmail SMTP or a pre-filled draft)
 │       └── personal.py # remember/recall/forget, reminders, ask_user
-├── tests/              # 58 offline tests (scripted fake LLM + fake API server)
+├── tests/              # 59 offline tests (scripted fake LLM + fake API server)
 ├── docs/architecture.png   # architecture diagram
 ├── examples/           # recorded run transcripts and a sample file for the watch-mode demo
 ├── .env.example
@@ -226,7 +226,7 @@ Outlook.com inboxes can't be read with an app password (Microsoft requires OAuth
 ### 6. Check the installation
 
 ```bash
-python -m pytest -q          # 58 tests, no API key or internet needed
+python -m pytest -q          # 59 tests, no API key or internet needed
 ```
 
 ---
@@ -288,7 +288,7 @@ All settings are optional environment variables (see `.env.example`).
 |---|---|---|
 | `LLM_PROVIDER` | `gemini` | `gemini`, `openai`, `groq` or `ollama` |
 | `LLM_MODEL` | provider default | e.g. `gemini-3.8-flash`, `gpt-4o-mini`, `llama-3.3-70b-versatile` |
-| `LLM_FALLBACK_MODELS` | | comma-separated models to switch to if the main one is retired or out of quota |
+| `LLM_FALLBACK_MODELS` | | comma-separated fallbacks if the main model is retired or out of quota: a plain name stays on the same provider, `provider:model` switches provider, e.g. `gemini-3.8-flash-lite,groq:llama-3.3-70b-versatile,ollama:qwen2.5:7b` (a provider without its key is skipped) |
 | `LLM_BASE_URL` / `LLM_API_KEY` | | any other OpenAI-compatible endpoint |
 | `ADAM_MAX_STEPS` | `20` | step budget per goal |
 | `ADAM_MAX_REFLECTIONS` | `2` | self-review rounds before accepting |

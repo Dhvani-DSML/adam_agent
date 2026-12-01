@@ -31,6 +31,26 @@ def _csv(value: str) -> set[str]:
     return {v.strip() for v in value.split(",") if v.strip()}
 
 
+
+def _fallbacks(text: str) -> list:
+    """Parse LLM_FALLBACK_MODELS: comma-separated; `model` stays on the current provider, `provider:model`
+    (e.g. `groq:llama-3.3-70b-versatile`, `ollama:qwen2.5:7b`) switches provider. Providers whose API key is
+    missing are skipped, so a half-configured list can never break startup."""
+    out: list = []
+    for item in (t.strip() for t in text.split(",")):
+        if not item:
+            continue
+        name, _, model = item.partition(":")
+        if model and name.lower() in PROVIDERS:
+            base_url, key_env, _default = PROVIDERS[name.lower()]
+            key = os.getenv(key_env) if key_env else "ollama"
+            if key:
+                out.append((model, base_url, key))
+        else:
+            out.append(item)
+    return out
+
+
 @dataclass
 class Settings:
     provider: str = "gemini"
@@ -38,7 +58,7 @@ class Settings:
     base_url: str = ""
     api_key: str = ""
     temperature: float = 0.2
-    fallback_models: list[str] = field(default_factory=list)
+    fallback_models: list = field(default_factory=list)  # model names, or (model, base_url, api_key) for another provider
 
     max_steps: int = 20            # hard cap on think->act iterations per goal
     max_reflections: int = 2       # how many times the critic may send work back
@@ -69,7 +89,7 @@ class Settings:
             base_url=os.getenv("LLM_BASE_URL", base_url),
             api_key=api_key,
             temperature=float(os.getenv("LLM_TEMPERATURE", "0.2")),
-            fallback_models=[m.strip() for m in os.getenv("LLM_FALLBACK_MODELS", "").split(",") if m.strip()],
+            fallback_models=_fallbacks(os.getenv("LLM_FALLBACK_MODELS", "")),
             max_steps=int(os.getenv("ADAM_MAX_STEPS", "20")),
             max_reflections=int(os.getenv("ADAM_MAX_REFLECTIONS", "2")),
             workspace=Path(os.getenv("ADAM_WORKSPACE", "workspace")),

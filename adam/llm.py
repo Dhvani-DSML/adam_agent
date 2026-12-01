@@ -126,14 +126,16 @@ class _AnswerStream:
 
 class LLMClient:
     def __init__(self, base_url: str, api_key: str, model: str, temperature: float = 0.2, max_retries: int = 5,
-                 fallback_models: list[str] | None = None):
+                 fallback_models: list[str | tuple[str, str, str]] | None = None):
         if not api_key:
             raise LLMError("No API key found. Copy .env.example to .env and set your key (see README).")
         from openai import OpenAI  # imported here so tests never need the package
 
         self._client = OpenAI(base_url=base_url, api_key=api_key, timeout=120, max_retries=0)  # we retry ourselves
         self.model = model
-        self.fallback_models = list(fallback_models or [])  # tried in order if a model is retired or out of quota
+        # Tried in order if a model is retired or out of quota. A plain string is another model on the same
+        # provider; a (model, base_url, api_key) tuple is a model on a different provider.
+        self.fallback_models = list(fallback_models or [])
         self.temperature = temperature
         self.max_retries = max_retries
         self.total_prompt_tokens = 0
@@ -207,7 +209,15 @@ class LLMClient:
             except LLMError as exc:
                 # Model retired (404) or its daily quota is used up: switch to the next configured model.
                 if getattr(exc, "switchable", False) and self.fallback_models:
-                    old, self.model = self.model, self.fallback_models.pop(0)
+                    old, nxt = self.model, self.fallback_models.pop(0)
+                    if isinstance(nxt, tuple):
+                        from openai import OpenAI
+
+                        self.model, base_url, api_key = nxt
+                        self._client = OpenAI(base_url=base_url, api_key=api_key, timeout=120, max_retries=0)
+                        self.streaming = True  # a different provider may stream even if the last one did not
+                    else:
+                        self.model = nxt
                     print(f"[llm] {old} unavailable ({exc.reason}); switching to {self.model}")
                     continue
                 raise
