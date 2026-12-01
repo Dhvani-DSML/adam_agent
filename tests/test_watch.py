@@ -2,13 +2,14 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta
 
+from test_agent import APPROVE, ScriptedLLM, call, tools
+
 from jarvis.agent import Agent
 from jarvis.config import Settings
 from jarvis.display import Display
 from jarvis.memory import Reminders
 from jarvis.voice import Voice
 from jarvis.watch import Watcher
-from test_agent import APPROVE, ScriptedLLM, call, tools
 
 
 def make(tmp_path, replies):

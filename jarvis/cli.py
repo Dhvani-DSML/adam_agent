@@ -15,6 +15,7 @@ import sys
 from .agent import Agent
 from .config import Settings
 from .display import RichDisplay
+from .learning import apply_feedback
 from .llm import LLMClient, LLMError
 from .memory import Memory, Reminders
 from .voice import Voice
@@ -32,6 +33,9 @@ BANNER = r"""
 HELP = """Type a goal in plain English. Commands:
   /memory      show what JARVIS remembers about you
   /reminders   show pending reminders
+  /good [note] rate the last answer well (I keep what worked)
+  /bad [note]  say what was wrong; I save it as a lesson for next time
+  /lessons     show what I have learned from feedback
   /help        this help
   /exit        quit"""
 
@@ -126,6 +130,14 @@ def repl(agent: Agent, display: RichDisplay, voice: Voice, memory: Memory, setti
             continue
         if goal == "/memory":
             display.info("\n".join(f"• {f['fact']}" for f in memory.facts) or "(memory is empty)", "white")
+            continue
+        if goal.split()[0] in ("/good", "/bad"):
+            note = goal.split(maxsplit=1)[1] if len(goal.split()) > 1 else ""
+            display.info(apply_feedback(agent.lessons, agent.last_run, goal.startswith("/good"), note), "white")
+            continue
+        if goal == "/lessons":
+            display.info("\n".join(f"• {i['text']}  [{i['source']}, score {i['score']}]" for i in agent.lessons.items)
+                         or "(nothing learned yet: try /bad <what to do differently>)", "white")
             continue
         if goal == "/reminders":
             display.info("\n".join(f"• {r['due']}  {r['text']}" for r in Reminders(settings.data_dir).pending()) or "(none)", "white")

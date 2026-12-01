@@ -11,9 +11,9 @@ A tool is a plain Python function plus a JSON schema. The registry:
 from __future__ import annotations
 
 import json
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
-from collections.abc import Callable
 from typing import Any
 
 # A risky flag is either a constant or a function of the arguments

@@ -97,10 +97,18 @@ class Watcher:
             snap = system_snapshot()
         except Exception:
             return []
+        # Adaptive thresholds: alert on a jump above this machine's normal level, not on one fixed number.
+        env = self.agent.env
+        mem, disk = snap["memory_percent"], snap["disk_percent"]
         checks = {
-            "disk": (snap["disk_percent"] >= 90, f"disk usage is {snap['disk_percent']}% ({snap['disk_free_gb']} GB free)"),
-            "memory": (snap["memory_percent"] >= 92, f"memory usage is {snap['memory_percent']}%"),
+            "disk": (env.is_elevated("disk_percent", disk, floor=90, margin=1.5, hard=97),
+                     f"disk usage is {disk}% ({snap['disk_free_gb']} GB free)"),
+            "memory": (env.is_elevated("memory_percent", mem, floor=80, margin=10, hard=95),
+                       f"memory usage is {mem}%" + (f" (normally about {env.baseline('memory_percent'):.0f}%)"
+                                                     if env.baseline("memory_percent") else "")),
         }
+        env.observe("memory_percent", mem)
+        env.observe("disk_percent", disk)
         bat = snap.get("battery")
         if bat:
             checks["battery"] = (bat["percent"] <= 20 and not bat["plugged_in"], f"battery is at {bat['percent']}% and unplugged")

@@ -34,10 +34,12 @@ A condensed view of a real run (full, unedited transcript in [`examples/example_
 |---|---|
 | **Goal-driven autonomy** | A plan → act → observe → reflect loop. The agent decides which tool to call, reads the result and adapts until the goal is met. |
 | **Planning** | The model writes an explicit plan (`make_plan`) and updates it as facts change. The plan is shown live. |
-| **21 real tools** | Web search, read a web page, weather forecast, calculator, run Python, list/read/write/move/delete files, system status (CPU, RAM, disk, battery), time, open a URL, long-term memory (remember/recall/forget), reminders, **read and send email (Gmail / Outlook)** and ask-the-user. |
+| **22 real tools** | Web search, read a web page, weather forecast, calculator, run Python, list/read/write/move/delete files, system status (CPU, RAM, disk, battery), time, open a URL, long-term memory (remember/recall/forget), saving lessons from feedback, reminders, **read and send email (Gmail / Outlook)** and ask-the-user. |
 | **Morning email briefing** | Every morning JARVIS reads your Gmail inbox (read-only), tells you what needs a reply and what is important, suggests short replies, sets reminders for deadlines and saves the briefing to `notes/briefings/`. It never sends or deletes anything by itself. |
 | **Self-reflection** | Before an answer is delivered, a separate reviewer prompt checks it against the goal and the work log. If something is missing (for example "you said you saved a file but never did"), the work goes back to the agent. |
 | **Long-term memory** | JARVIS saves lasting facts about you ("vegetarian", "lives in Pune") and a log of past goals, then uses them in later sessions without being asked. |
+| **Learns from feedback** | A feedback loop turns corrections into lessons that shape later runs. Sources: you (`/bad use Celsius`, or just telling the agent, which calls `save_lesson`), the reviewer (an objection that led to a better second answer is kept), and ratings (`/good` and `/bad` raise or lower the score of the lessons used; poor ones fade out). Relevant lessons go into the next prompt. `/lessons` shows them. |
+| **Adapts to its environment** | An environment profile records which tools succeed or fail on this machine (for example "Gmail SMTP is blocked here") and tells the model, so it picks another route early. Watch mode also learns this machine's normal RAM and disk levels and alerts on a jump above normal, not at one fixed threshold. |
 | **Proactive watch mode** | It senses the environment every few seconds (new files in an inbox folder, due reminders, the daily briefing time, low battery, disk or memory pressure) and decides on its own how to respond. |
 | **Human in the loop for risky actions** | Sending email, running code, overwriting a file and deleting a file need your approval. In watch mode they are denied automatically. |
 | **Safety guardrails** | A sandboxed workspace folder, a step budget, repeated-call detection, a safe calculator (no `eval`), truncated observations, context compaction and timeouts. |
@@ -71,6 +73,7 @@ jarvis-agent/
 │   ├── agent.py        # the agent loop: plan → act → observe → reflect, guardrails
 │   ├── llm.py          # OpenAI-compatible client (retries, backoff, token counts)
 │   ├── memory.py       # long-term facts, episodes, reminders (JSON on disk)
+│   ├── learning.py     # lessons from feedback + environment profile (adaptive thresholds, failing tools)
 │   ├── watch.py        # proactive mode: perceive environment, trigger autonomous runs
 │   ├── display.py      # terminal UI (Rich); swappable
 │   ├── trace.py        # JSONL + Markdown run logs
@@ -84,7 +87,7 @@ jarvis-agent/
 │       ├── system.py   # time, system_status, calculator, run_python, open_url
 │       ├── mail.py     # read_emails (Gmail IMAP, read-only) and send_email (Gmail SMTP or a pre-filled draft)
 │       └── personal.py # remember/recall/forget, reminders, ask_user
-├── tests/              # 36 offline tests (scripted fake LLM + fake API server)
+├── tests/              # 43 offline tests (scripted fake LLM + fake API server)
 ├── examples/           # sample file for the watch-mode demo
 ├── .env.example
 └── requirements.txt
@@ -171,7 +174,7 @@ Outlook.com inboxes can't be read with an app password (Microsoft requires OAuth
 ### 6. Check the installation
 
 ```bash
-python -m pytest -q          # 36 tests, no API key or internet needed
+python -m pytest -q          # 43 tests, no API key or internet needed
 ```
 
 ---
@@ -188,7 +191,7 @@ python -m jarvis --yes "..."                       # auto-approve risky tools (u
 python -m jarvis --max-steps 30 "..."              # bigger step budget
 ```
 
-In interactive mode, type goals in plain English. Commands: `/memory`, `/reminders`, `/help`, `/exit`.
+In interactive mode, type goals in plain English. Commands: `/memory`, `/reminders`, `/good [note]`, `/bad [what to do differently]`, `/lessons`, `/help`, `/exit`.
 
 ### Goals worth trying
 
@@ -247,6 +250,13 @@ All settings are optional environment variables (see `.env.example`).
 
 ---
 
+### Feedback and adaptation demo
+
+1. Ask: `What's the weather in Pune this week?` Suppose the answer is in Fahrenheit.
+2. Type `/bad always give temperatures in Celsius`. JARVIS answers "Saved as a lesson." and `/lessons` lists it.
+3. Ask `What's the weather in Goa?` (even in a new session). The lesson is in the prompt, and the answer is in Celsius.
+4. Everything it learned is in `data/lessons.json` and `data/environment.json`: plain JSON you can read, edit or delete.
+
 ## Design decisions
 
 - **A hand-written agent loop instead of a framework.** The whole agent, prompts included, is under 300 lines in `agent.py`, so every decision (when to plan, when to stop, how errors flow back to the model) is visible and testable. The same design maps directly onto LangGraph nodes or the OpenAI Agents SDK if needed.
@@ -255,6 +265,8 @@ All settings are optional environment variables (see `.env.example`).
 - **Safety by construction.** File access is limited to one folder (path traversal is blocked), the calculator walks the AST instead of calling `eval`, Python runs in a subprocess with a timeout and only after approval, and anything destructive needs a human.
 - **Perception is cheap, decisions use the LLM.** Watch mode uses simple sensors (file appeared, reminder due, battery low) to wake the agent, and the LLM decides what to do about each event.
 - **Memory that can be explained.** Facts and episodes are stored as JSON and retrieved by keyword overlap. Swapping in embeddings and a vector database would only change `Memory.relevant()`.
+- **Learning without training.** Feedback becomes short natural-language lessons stored as JSON and injected into the prompt, ranked by keyword match and score. It is explainable (you can read every lesson), reversible (`/bad` lowers a lesson's score until it is dropped), and costs no extra model calls: reviewer lessons reuse the objection the reviewer already produced.
+- **Adapting to the machine from observed facts.** Tool success or failure is recorded from real results, and watch-mode thresholds come from a rolling baseline of this machine's own readings, so the agent changes behaviour because of what it observed, not because of a rule someone hardcoded.
 - **Provider-agnostic.** One OpenAI-compatible client covers four providers. It retries with exponential backoff because free tiers rate-limit often.
 
 ## Limitations and next steps
@@ -271,4 +283,4 @@ All settings are optional environment variables (see `.env.example`).
 python -m pytest -q
 ```
 
-The tests replace the LLM with a scripted fake, so they run offline and are deterministic. They cover the LLM client (model fallback when a model is retired or out of quota, retry parsing), the plan/act/reflect loop, self-review rejections, the approval gate, denial in autonomous mode, repeated-call blocking, malformed tool arguments, the step budget, memory injection, trace files, the file sandbox, the safe calculator, reminders, email sending and read-only inbox reading, the daily briefing schedule and watch-mode triggers.
+The tests replace the LLM with a scripted fake, so they run offline and are deterministic. They cover the LLM client (model fallback when a model is retired or out of quota, retry parsing), the plan/act/reflect loop, self-review rejections, the approval gate, denial in autonomous mode, repeated-call blocking, malformed tool arguments, the step budget, memory injection, trace files, the file sandbox, the safe calculator, reminders, email sending and read-only inbox reading, the daily briefing schedule, watch-mode triggers, lessons from feedback and the reviewer, and the environment profile with adaptive alert thresholds.

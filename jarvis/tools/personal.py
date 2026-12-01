@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from datetime import datetime
 
+from ..learning import Lessons
 from ..memory import Reminders
 from .base import ToolContext, ToolRegistry
 
@@ -11,6 +12,7 @@ from .base import ToolContext, ToolRegistry
 def register(reg: ToolRegistry, ctx: ToolContext) -> None:
     memory = ctx.memory
     reminders = Reminders(ctx.data_dir)
+    lessons = Lessons(ctx.data_dir)
 
     @reg.register("remember", "Save a durable fact or preference about the user to long-term memory "
                   "(e.g. diet, home city, budget style, people, recurring plans). Do not store secrets or passwords.",
@@ -18,6 +20,14 @@ def register(reg: ToolRegistry, ctx: ToolContext) -> None:
                    "category": ("string", "preference | personal | work | other")}, required=["fact"])
     def remember(fact: str, category: str = "other") -> str:
         return memory.remember(fact, category)
+
+    @reg.register("save_lesson", "When the user corrects you, criticises a result, or says how they want things done in future, "
+                  "save a short general rule so you do better next time (e.g. 'Give temperatures in Celsius', "
+                  "'Keep replies under five lines'). For plain facts about the user, use `remember` instead.",
+                  {"lesson": ("string", "One actionable rule, phrased as an instruction to yourself")})
+    def save_lesson(lesson: str) -> str:
+        item = lessons.add(lesson, "user")
+        return f"Learned (lesson #{item['id']}): {item['text']}"
 
     @reg.register("recall", "Search long-term memory for facts about the user.",
                   {"query": ("string", "What to look for, e.g. 'food preferences'")})
