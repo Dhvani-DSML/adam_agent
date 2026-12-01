@@ -36,8 +36,14 @@ BRIEFING_GOAL = (
 )
 
 
-def briefing_goal(hours: int = 24) -> str:
-    return BRIEFING_GOAL.format(hours=hours, date=datetime.now().strftime("%Y-%m-%d"))
+SPOKEN = (" The final answer will be read aloud, so write it as natural spoken sentences: no markdown, no bullets, no "
+          "tables, no URLs, say 'rupees' instead of symbols, at most about 10 sentences, most urgent first. The saved note "
+          "can keep the full detail.")
+
+
+def briefing_goal(hours: int = 24, spoken: bool = False) -> str:
+    goal = BRIEFING_GOAL.format(hours=hours, date=datetime.now().strftime("%Y-%m-%d"))
+    return goal + SPOKEN if spoken else goal
 
 
 def claim_daily_briefing(settings: Settings, now: datetime | None = None) -> bool:
@@ -143,7 +149,7 @@ class Watcher:
             self.voice.say(f"Pardon the interruption. A reminder: {event['text']}")
             return
         if event["kind"] == "briefing":
-            goal = briefing_goal()
+            goal = briefing_goal(spoken=self.settings.voice)
         elif event["kind"] == "new_file":
             goal = (f"[Autonomous trigger] A new file arrived in the watched inbox: `{event['path']}` ({event['bytes']} bytes). "
                     "Inspect it and take whatever helpful action fits it and what you know about the user: for example "

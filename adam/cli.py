@@ -83,7 +83,7 @@ def main(argv: list[str] | None = None) -> int:
             agent.ctx.ask_user = make_voice_ask(voice, display)  # follow-up questions are spoken and heard too
             agent.speak = voice.say_async                         # speak the answer while it is still being written
         if args.goal or args.briefing:
-            result = agent.run(briefing_goal() if args.briefing else " ".join(args.goal))
+            result = agent.run(briefing_goal(spoken=settings.voice) if args.briefing else " ".join(args.goal))
             voice.deliver(result.answer, result.streamed)
             return 0 if result.status == "done" else 2
         return repl(agent, display, voice, memory, settings)
@@ -121,7 +121,7 @@ def repl(agent: Agent, display: RichDisplay, voice: Voice, memory: Memory, setti
         display.info("First start today: preparing your daily briefing (system, reminders, calendar, mail)...")
         brief_agent = Agent(agent.llm, settings, display, memory, interactive=False)  # nobody approves anything: risky tools are denied
         brief_agent.speak = voice.say_async if settings.voice else None
-        result = brief_agent.run(briefing_goal())
+        result = brief_agent.run(briefing_goal(spoken=settings.voice))
         voice.deliver(result.answer, result.streamed)
     history: list[tuple[str, str]] = []
     while True:
