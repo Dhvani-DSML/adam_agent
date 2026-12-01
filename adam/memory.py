@@ -3,7 +3,7 @@
 Two kinds of memory:
   * facts    - durable things about the user ("I'm vegetarian", "I live in Pune"),
                saved by the agent itself through the `remember` tool;
-  * episodes - a one-line record of each finished goal, so JARVIS knows what it
+  * episodes - a one-line record of each finished goal, so ADAM knows what it
                did before ("Yesterday I planned your Goa trip, saved to notes/goa.md").
 
 Retrieval is deliberately simple and explainable: keyword overlap between the
@@ -21,7 +21,7 @@ from pathlib import Path
 from typing import Any
 
 STOPWORDS = {"a", "an", "the", "and", "or", "of", "to", "for", "in", "on", "at", "is", "are", "was", "be", "i", "me", "my", "you", "your",
-             "it", "this", "that", "with", "what", "do", "does", "can", "please", "jarvis"}
+             "it", "this", "that", "with", "what", "do", "does", "can", "please", "adam"}
 
 
 def _tokens(text: str) -> set[str]:

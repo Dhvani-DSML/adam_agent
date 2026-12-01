@@ -9,10 +9,10 @@ from pathlib import Path
 
 import pytest
 
-from jarvis.agent import Agent
-from jarvis.config import Settings
-from jarvis.display import Display
-from jarvis.llm import LLMReply, ToolCall
+from adam.agent import Agent
+from adam.config import Settings
+from adam.display import Display
+from adam.llm import LLMReply, ToolCall
 
 
 class ScriptedLLM:

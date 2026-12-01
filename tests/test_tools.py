@@ -5,10 +5,10 @@ from pathlib import Path
 
 import pytest
 
-from jarvis.memory import Memory, Reminders
-from jarvis.tools import ToolContext, build_registry
-from jarvis.tools.system import safe_eval
-from jarvis.tools.web import _clean_ddg_link, page_text
+from adam.memory import Memory, Reminders
+from adam.tools import ToolContext, build_registry
+from adam.tools.system import safe_eval
+from adam.tools.web import _clean_ddg_link, page_text
 
 
 @pytest.fixture
@@ -21,8 +21,8 @@ def reg(tmp_path: Path):
 
 def test_sandbox_blocks_escape(reg):
     r, _ = reg
-    assert "outside the JARVIS workspace" in r.execute("read_file", {"path": "../../etc/passwd"})
-    assert "outside the JARVIS workspace" in r.execute("write_file", {"path": "/tmp/evil.txt", "content": "x"})
+    assert "outside the ADAM workspace" in r.execute("read_file", {"path": "../../etc/passwd"})
+    assert "outside the ADAM workspace" in r.execute("write_file", {"path": "/tmp/evil.txt", "content": "x"})
 
 
 def test_write_read_move(reg):
@@ -108,7 +108,7 @@ def test_send_email_uses_gmail_smtp_when_configured(reg, monkeypatch):
     monkeypatch.setenv("EMAIL_APP_PASSWORD", "abcd efgh ijkl mnop")
     r_ws = reg[1]
     (r_ws / "resume.pdf").write_bytes(b"%PDF-1.4 fake")
-    with mock.patch("jarvis.tools.mail.smtplib.SMTP_SSL") as smtp:
+    with mock.patch("adam.tools.mail.smtplib.SMTP_SSL") as smtp:
         out = r.execute("send_email", {"to": "boss@example.com", "subject": "Hi", "body": "Hello",
                                        "attachments": "resume.pdf"})
     assert "Email sent" in out and "resume.pdf" in out
@@ -119,12 +119,12 @@ def test_send_email_uses_gmail_smtp_when_configured(reg, monkeypatch):
     files = list(sent.iter_attachments())
     assert files[0].get_filename() == "resume.pdf" and files[0].get_content_type() == "application/pdf"
     assert "not found" in r.execute("send_email", {"to": "a@b.com", "subject": "s", "body": "b", "attachments": "nope.pdf"})
-    assert "outside the JARVIS workspace" in r.execute("send_email", {"to": "a@b.com", "subject": "s", "body": "b",
+    assert "outside the ADAM workspace" in r.execute("send_email", {"to": "a@b.com", "subject": "s", "body": "b",
                                                                        "attachments": "../../secret.txt"})
 
 
 def test_outlook_compose_link():
-    from jarvis.tools.mail import compose_url
+    from adam.tools.mail import compose_url
 
     url = compose_url("outlook", ["a@b.com"], [], "Leave request", "Hi team & all")
     assert url.startswith("https://outlook.live.com/mail/0/deeplink/compose?")
@@ -135,7 +135,7 @@ def test_smtp_falls_back_to_port_587(monkeypatch):
     import smtplib
     from unittest import mock
 
-    from jarvis.tools import mail
+    from adam.tools import mail
 
     monkeypatch.delenv("EMAIL_SMTP_PORT", raising=False)
     with mock.patch.object(mail.smtplib, "SMTP_SSL", side_effect=smtplib.SMTPServerDisconnected("closed")), \
@@ -150,7 +150,7 @@ def test_bad_app_password_is_reported_not_blamed_on_network(reg, monkeypatch):
     import smtplib
     from unittest import mock
 
-    from jarvis.tools import mail
+    from adam.tools import mail
 
     r, _ = reg
     monkeypatch.setenv("EMAIL_ADDRESS", "me@gmail.com")
@@ -170,7 +170,7 @@ RAW_MAIL = (b"From: =?utf-8?q?Priya_Shah?= <priya@example.com>\r\nTo: me@gmail.c
 
 
 def test_email_summary_parses_headers_and_html():
-    from jarvis.tools.mail import summarise_message
+    from adam.tools.mail import summarise_message
 
     m = summarise_message(RAW_MAIL, unread=True)
     assert m["from"] == "Priya Shah <priya@example.com>" and m["subject"] == "Interview slot tomorrow?"
@@ -185,7 +185,7 @@ def test_read_emails_is_read_only_and_marks_content_untrusted(reg, monkeypatch):
     assert not r.get("read_emails").is_risky({})
     monkeypatch.setenv("EMAIL_ADDRESS", "me@gmail.com")
     monkeypatch.setenv("EMAIL_APP_PASSWORD", "abcdefghijklmnop")
-    with mock.patch("jarvis.tools.mail.imaplib.IMAP4_SSL") as imap_cls:
+    with mock.patch("adam.tools.mail.imaplib.IMAP4_SSL") as imap_cls:
         imap = imap_cls.return_value.__enter__.return_value
         imap.search.return_value = ("OK", [b"1"])
         imap.fetch.return_value = ("OK", [(b"1 (FLAGS () BODY[] {300}", RAW_MAIL), b")"])

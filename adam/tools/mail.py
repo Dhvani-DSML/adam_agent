@@ -14,7 +14,7 @@ In watch mode it is denied automatically.
 * No Gmail password and via=auto      -> Gmail web compose (or EMAIL_DRAFT_SERVICE=outlook|mailapp);
   a bare mailto: link is a poor default on Windows, where often no mail app is registered.
 
-Attachments must be files inside the JARVIS workspace. They are attached when sending through
+Attachments must be files inside the ADAM workspace. They are attached when sending through
 Gmail SMTP; a web draft cannot receive files, so the user is told to attach them by hand.
 """
 
@@ -256,6 +256,6 @@ def register(reg: ToolRegistry, ctx: ToolContext) -> None:
             return f"Could not open a browser or mail app. Compose link: {url}"
         where = {"gmail": "Gmail", "outlook": "Outlook", "mailapp": "the default mail app"}[target]
         note = (f" Web drafts cannot include files, so the user must attach {', '.join(f.name for f in files)} by hand "
-                f"(it is in the JARVIS workspace folder: {ctx.workspace.resolve()})." if files else "")
+                f"(it is in the ADAM workspace folder: {ctx.workspace.resolve()})." if files else "")
         return (f"Opened a pre-filled draft in {where} for {', '.join(recipients)}. It is NOT sent yet: "
                 f"tell the user to review it and press Send (they must be signed in to {where} in their browser).{note}")

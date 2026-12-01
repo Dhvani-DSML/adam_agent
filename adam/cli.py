@@ -1,10 +1,10 @@
 """Command-line entry point.
 
-    python -m jarvis                      interactive session (each message is a goal)
-    python -m jarvis "plan my weekend"    run one goal and exit
-    python -m jarvis --watch              proactive background mode
-    python -m jarvis --voice              speak answers / take voice input
-    python -m jarvis --briefing           read today's emails, flag what matters, then exit
+    python -m adam                      interactive session (each message is a goal)
+    python -m adam "plan my weekend"    run one goal and exit
+    python -m adam --watch              proactive background mode
+    python -m adam --voice              speak answers / take voice input
+    python -m adam --briefing           read today's emails, flag what matters, then exit
 """
 
 from __future__ import annotations
@@ -22,16 +22,16 @@ from .voice import Voice
 from .watch import Watcher, briefing_goal
 
 BANNER = r"""
-     ██╗ █████╗ ██████╗ ██╗   ██╗██╗███████╗
-     ██║██╔══██╗██╔══██╗██║   ██║██║██╔════╝
-     ██║███████║██████╔╝██║   ██║██║███████╗
-██   ██║██╔══██║██╔══██╗╚██╗ ██╔╝██║╚════██║
-╚█████╔╝██║  ██║██║  ██║ ╚████╔╝ ██║███████║
- ╚════╝ ╚═╝  ╚═╝╚═╝  ╚═╝  ╚═══╝  ╚═╝╚══════╝  autonomous personal agent
+ █████╗ ██████╗  █████╗ ███╗   ███╗
+██╔══██╗██╔══██╗██╔══██╗████╗ ████║
+███████║██║  ██║███████║██╔████╔██║
+██╔══██║██║  ██║██╔══██║██║╚██╔╝██║
+██║  ██║██████╔╝██║  ██║██║ ╚═╝ ██║
+╚═╝  ╚═╝╚═════╝ ╚═╝  ╚═╝╚═╝     ╚═╝  Autonomous Dynamic Agentic Manager
 """
 
 HELP = """Type a goal in plain English. Commands:
-  /memory      show what JARVIS remembers about you
+  /memory      show what ADAM remembers about you
   /reminders   show pending reminders
   /good [note] rate the last answer well (I keep what worked)
   /bad [note]  say what was wrong; I save it as a lesson for next time
@@ -41,7 +41,7 @@ HELP = """Type a goal in plain English. Commands:
 
 
 def main(argv: list[str] | None = None) -> int:
-    ap = argparse.ArgumentParser(prog="jarvis", description="JARVIS: an autonomous personal AI agent.")
+    ap = argparse.ArgumentParser(prog="adam", description="ADAM: an autonomous personal AI agent.")
     ap.add_argument("goal", nargs="*", help="a goal to run once, then exit")
     ap.add_argument("--watch", action="store_true", help="run proactively in the background (watch mode)")
     ap.add_argument("--briefing", action="store_true", help="morning email briefing: what is important, what needs a reply")
@@ -92,10 +92,10 @@ def main(argv: list[str] | None = None) -> int:
 
 
 def make_voice_ask(voice: Voice, display: RichDisplay):
-    """When JARVIS needs to ask a follow-up question in voice mode: say it, listen, fall back to typing."""
+    """When ADAM needs to ask a follow-up question in voice mode: say it, listen, fall back to typing."""
 
     def ask(question: str) -> str:
-        display.info(f"JARVIS asks: {question}", "bold cyan")
+        display.info(f"ADAM asks: {question}", "bold cyan")
         voice.say(question)
         heard = voice.listen()
         if heard:
@@ -111,7 +111,7 @@ def repl(agent: Agent, display: RichDisplay, voice: Voice, memory: Memory, setti
 
     display.info(HELP)
     greeting = "Good to see you. What shall we get done?"
-    display.console.print(f"[bold green]JARVIS:[/] {greeting}")
+    display.console.print(f"[bold green]ADAM:[/] {greeting}")
     voice.say(greeting)
     history: list[tuple[str, str]] = []
     while True:

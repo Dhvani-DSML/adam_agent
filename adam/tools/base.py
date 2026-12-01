@@ -1,4 +1,4 @@
-"""Tool registry: how JARVIS's abilities are described to the LLM and executed.
+"""Tool registry: how ADAM's abilities are described to the LLM and executed.
 
 A tool is a plain Python function plus a JSON schema. The registry:
   * exports the schemas in the OpenAI "tools" format, so the model can choose them;
@@ -27,7 +27,7 @@ class ToolContext:
 
     workspace: Path
     data_dir: Path
-    memory: Any = None          # jarvis.memory.Memory
+    memory: Any = None          # adam.memory.Memory
     interactive: bool = True    # False in watch mode: nobody is at the keyboard
     ask_user: Callable[[str], str] | None = None
 

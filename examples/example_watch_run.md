@@ -1,3 +1,5 @@
+> Recorded before the project was renamed to ADAM, when the agent was called JARVIS. The transcript is unchanged.
+
 # JARVIS run
 
 **Goal:** [Autonomous trigger] A new file arrived in the watched inbox: `inbox/meeting_notes.txt` (621 bytes). Inspect it and take whatever helpful action fits it and what you know about the user: for example summarise it into the notes/ folder, set reminders for any dated tasks or deadlines, or file it into a sensible folder. Then report briefly what you did.

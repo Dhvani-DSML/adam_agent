@@ -8,7 +8,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 
 import pytest
 
-from jarvis.llm import LLMClient, LLMError, _retry_after
+from adam.llm import LLMClient, LLMError, _retry_after
 
 
 def ok(content=None, tool_calls=None):

@@ -44,7 +44,7 @@ class Settings:
     max_reflections: int = 2       # how many times the critic may send work back
     tool_output_chars: int = 4000  # observations longer than this are truncated
 
-    workspace: Path = Path("workspace")   # the only folder JARVIS may touch
+    workspace: Path = Path("workspace")   # the only folder ADAM may touch
     data_dir: Path = Path("data")         # memory, reminders
     runs_dir: Path = Path("runs")         # JSONL trace of every run
     auto_approve: set[str] = field(default_factory=set)  # risky tools allowed without asking
@@ -68,16 +68,16 @@ class Settings:
             api_key=api_key,
             temperature=float(os.getenv("LLM_TEMPERATURE", "0.2")),
             fallback_models=[m.strip() for m in os.getenv("LLM_FALLBACK_MODELS", "").split(",") if m.strip()],
-            max_steps=int(os.getenv("JARVIS_MAX_STEPS", "20")),
-            max_reflections=int(os.getenv("JARVIS_MAX_REFLECTIONS", "2")),
-            workspace=Path(os.getenv("JARVIS_WORKSPACE", "workspace")),
-            data_dir=Path(os.getenv("JARVIS_DATA_DIR", "data")),
-            runs_dir=Path(os.getenv("JARVIS_RUNS_DIR", "runs")),
-            auto_approve=_csv(os.getenv("JARVIS_AUTO_APPROVE", "")),
-            voice=os.getenv("JARVIS_VOICE", "0") == "1",
-            watch_interval=int(os.getenv("JARVIS_WATCH_INTERVAL", "20")),
-            watch_dir=os.getenv("JARVIS_WATCH_DIR", "inbox"),
-            briefing_time=os.getenv("JARVIS_BRIEFING_TIME", "08:00").strip(),
+            max_steps=int(os.getenv("ADAM_MAX_STEPS", "20")),
+            max_reflections=int(os.getenv("ADAM_MAX_REFLECTIONS", "2")),
+            workspace=Path(os.getenv("ADAM_WORKSPACE", "workspace")),
+            data_dir=Path(os.getenv("ADAM_DATA_DIR", "data")),
+            runs_dir=Path(os.getenv("ADAM_RUNS_DIR", "runs")),
+            auto_approve=_csv(os.getenv("ADAM_AUTO_APPROVE", "")),
+            voice=os.getenv("ADAM_VOICE", "0") == "1",
+            watch_interval=int(os.getenv("ADAM_WATCH_INTERVAL", "20")),
+            watch_dir=os.getenv("ADAM_WATCH_DIR", "inbox"),
+            briefing_time=os.getenv("ADAM_BRIEFING_TIME", "08:00").strip(),
         )
 
     def ensure_dirs(self) -> None:

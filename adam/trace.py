@@ -18,7 +18,7 @@ class Trace:
         stem = f"{datetime.now():%Y%m%d-%H%M%S}-{slug}"
         self.jsonl = runs_dir / f"{stem}.jsonl"
         self.markdown = runs_dir / f"{stem}.md"
-        self._md: list[str] = [f"# JARVIS run\n\n**Goal:** {goal}\n\n**Started:** {datetime.now():%Y-%m-%d %H:%M:%S}\n"]
+        self._md: list[str] = [f"# ADAM run\n\n**Goal:** {goal}\n\n**Started:** {datetime.now():%Y-%m-%d %H:%M:%S}\n"]
 
     def log(self, event: str, **data: Any) -> None:
         rec = {"ts": datetime.now().isoformat(timespec="milliseconds"), "event": event, **data}

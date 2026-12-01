@@ -1,4 +1,4 @@
-"""File tools, sandboxed to the JARVIS workspace folder.
+"""File tools, sandboxed to the ADAM workspace folder.
 
 Every path the model gives is resolved against the workspace and rejected if it
 escapes it (`../../etc/passwd`, absolute paths, symlinks pointing outside).
@@ -19,7 +19,7 @@ def safe_path(workspace: Path, rel: str) -> Path:
     root = workspace.resolve()
     target = (root / rel).resolve()
     if target != root and root not in target.parents:
-        raise PermissionError(f"'{rel}' is outside the JARVIS workspace; only paths inside it are allowed")
+        raise PermissionError(f"'{rel}' is outside the ADAM workspace; only paths inside it are allowed")
     return target
 
 

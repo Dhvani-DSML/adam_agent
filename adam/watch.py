@@ -1,4 +1,4 @@
-"""Watch mode: JARVIS runs in the background, perceives its environment on a
+"""Watch mode: ADAM runs in the background, perceives its environment on a
 timer and acts on its own, with nobody at the keyboard.
 
 Perception here is cheap, deterministic sensing (is a reminder due? did a new
@@ -56,7 +56,7 @@ class Watcher:
         return events
 
     def _briefing_due(self, now: datetime | None = None) -> list[dict]:
-        """Once a day, at or after JARVIS_BRIEFING_TIME (so a laptop switched on late still gets it)."""
+        """Once a day, at or after ADAM_BRIEFING_TIME (so a laptop switched on late still gets it)."""
         if not self.settings.briefing_time:
             return []
         now = now or datetime.now()

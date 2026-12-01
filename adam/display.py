@@ -73,7 +73,7 @@ class RichDisplay(Display):
         from rich.markdown import Markdown
         from rich.panel import Panel
 
-        self.console.print(Panel(Markdown(text), title="[bold green]JARVIS", subtitle=f"[dim]{_short(stats, 200)}", border_style="green"))
+        self.console.print(Panel(Markdown(text), title="[bold green]ADAM", subtitle=f"[dim]{_short(stats, 200)}", border_style="green"))
 
     def info(self, text: str, style: str = "dim") -> None:
         from rich.markup import escape
@@ -83,11 +83,11 @@ class RichDisplay(Display):
     def confirm(self, name: str, args: dict) -> bool:
         from rich.prompt import Confirm
 
-        self.console.print(f"[bold red]⚠ JARVIS wants to run a risky action:[/] {_short(name, 60)}")
+        self.console.print(f"[bold red]⚠ ADAM wants to run a risky action:[/] {_short(name, 60)}")
         self.console.print(f"[dim]{_short(args, 1200)}[/]")
         return Confirm.ask("Allow it?", default=False)
 
     def ask(self, question: str) -> str:
         from rich.prompt import Prompt
 
-        return Prompt.ask(f"[bold cyan]JARVIS asks:[/] {_short(question, 500)}")
+        return Prompt.ask(f"[bold cyan]ADAM asks:[/] {_short(question, 500)}")

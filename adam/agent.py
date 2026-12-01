@@ -1,4 +1,4 @@
-"""The JARVIS agent loop.
+"""The ADAM agent loop.
 
     goal ──► perceive (time, memory, past work, mode) ──► PLAN (make_plan tool)
               ▲                                              │
@@ -33,7 +33,7 @@ from .memory import Memory
 from .tools import ToolContext, build_registry
 from .trace import Trace
 
-SYSTEM_PROMPT = """You are JARVIS, an autonomous personal AI agent running on the user's computer.
+SYSTEM_PROMPT = """You are ADAM, an autonomous personal AI agent running on the user's computer.
 You do not just chat: you achieve goals by planning, using tools, checking results and finishing the job.
 
 ## Situation

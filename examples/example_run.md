@@ -1,3 +1,5 @@
+> Recorded before the project was renamed to ADAM, when the agent was called JARVIS. The transcript is unchanged.
+
 # JARVIS run
 
 **Goal:** Plan my Saturday in Pune: check the weather forecast, suggest a vegetarian-friendly lunch spot with a source link, and save the plan to notes/saturday.md

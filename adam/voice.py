@@ -1,5 +1,5 @@
 """Optional voice: text-to-speech with pyttsx3 (offline) and speech-to-text with
-SpeechRecognition. Both are optional installs; JARVIS works fine without them."""
+SpeechRecognition. Both are optional installs; ADAM works fine without them."""
 
 from __future__ import annotations
 
@@ -74,10 +74,10 @@ class Voice:
         except ImportError:
             return None
         rec = sr.Recognizer()
-        # Wait this long in silence before deciding you've finished (default 2 s; JARVIS_PAUSE_SECONDS).
-        rec.pause_threshold = float(os.getenv("JARVIS_PAUSE_SECONDS", "2.0"))
+        # Wait this long in silence before deciding you've finished (default 2 s; ADAM_PAUSE_SECONDS).
+        rec.pause_threshold = float(os.getenv("ADAM_PAUSE_SECONDS", "2.0"))
         rec.non_speaking_duration = min(1.0, rec.pause_threshold)
-        mic_index = os.getenv("JARVIS_MIC_INDEX")
+        mic_index = os.getenv("ADAM_MIC_INDEX")
         try:
             with sr.Microphone(device_index=int(mic_index) if mic_index else None) as mic:
                 rec.adjust_for_ambient_noise(mic, duration=1.0)
@@ -88,10 +88,10 @@ class Voice:
                 rec.dynamic_energy_threshold = False
                 print("🎙  Listening... speak now (pause for 2 seconds when you're done)")
                 audio = rec.listen(mic, timeout=15, phrase_time_limit=60)
-            return rec.recognize_google(audio, language=os.getenv("JARVIS_VOICE_LANG", "en-IN"))
+            return rec.recognize_google(audio, language=os.getenv("ADAM_VOICE_LANG", "en-IN"))
         except sr.WaitTimeoutError:
-            print("[voice] I didn't hear anything. Check the microphone (or set JARVIS_MIC_INDEX, see "
-                  "`python -m jarvis.voice`), or type instead.")
+            print("[voice] I didn't hear anything. Check the microphone (or set ADAM_MIC_INDEX, see "
+                  "`python -m adam.voice`), or type instead.")
         except sr.UnknownValueError:
             print("[voice] I heard you but couldn't make out the words; please try again or type.")
         except Exception as exc:
@@ -100,25 +100,25 @@ class Voice:
 
 
 def list_microphones() -> None:
-    """Diagnostic: `python -m jarvis.voice` lists microphones and shows the live input level."""
+    """Diagnostic: `python -m adam.voice` lists microphones and shows the live input level."""
     import speech_recognition as sr
 
     for i, name in enumerate(sr.Microphone.list_microphone_names()):
         print(f"{i:3d}  {name}")
-    print("\nSet JARVIS_MIC_INDEX=<number> in .env to choose one. Testing the default mic for 5 seconds; speak now...")
+    print("\nSet ADAM_MIC_INDEX=<number> in .env to choose one. Testing the default mic for 5 seconds; speak now...")
     rec = sr.Recognizer()
-    mic_index = os.getenv("JARVIS_MIC_INDEX")
+    mic_index = os.getenv("ADAM_MIC_INDEX")
     with sr.Microphone(device_index=int(mic_index) if mic_index else None) as mic:
         rec.adjust_for_ambient_noise(mic, duration=1.0)
         print(f"background noise level: {rec.energy_threshold:.0f}")
         try:
             audio = rec.listen(mic, timeout=5, phrase_time_limit=6)
-            print("heard:", rec.recognize_google(audio, language=os.getenv("JARVIS_VOICE_LANG", "en-IN")))
+            print("heard:", rec.recognize_google(audio, language=os.getenv("ADAM_VOICE_LANG", "en-IN")))
         except Exception as exc:
             print(f"nothing recognised ({type(exc).__name__}): this microphone isn't picking you up.")
 
 
 if __name__ == "__main__":
-    from . import config  # noqa: F401  (loads .env so JARVIS_MIC_INDEX applies)
+    from . import config  # noqa: F401  (loads .env so ADAM_MIC_INDEX applies)
 
     list_microphones()

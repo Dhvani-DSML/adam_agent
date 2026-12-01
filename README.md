@@ -1,10 +1,12 @@
-# JARVIS: an autonomous personal AI agent
+# ADAM: an autonomous personal AI agent
 
-JARVIS is a small, autonomous AI agent that runs on your computer. You give it a **goal** instead of a chat message. It **perceives** its situation (time, your saved preferences, its past work, the state of your machine), **plans** the steps, **acts** through real tools (web search, web pages, weather, calculator, Python, files, reminders, system status), **observes** each result, and **reviews its own answer** before handing it back. In **watch mode** it runs in the background and acts on events by itself, with no one at the keyboard.
+**ADAM** stands for **A**utonomous **D**ynamic **A**gentic **M**anager.
+
+ADAM is a small, autonomous AI agent that runs on your computer. You give it a **goal** instead of a chat message. It **perceives** its situation (time, your saved preferences, its past work, the state of your machine), **plans** the steps, **acts** through real tools (web search, web pages, weather, calculator, Python, files, reminders, system status), **observes** each result, and **reviews its own answer** before handing it back. In **watch mode** it runs in the background and acts on events by itself, with no one at the keyboard.
 
 Every decision is made by the LLM at run time. There are no canned answers, scripted flows or keyword rules. The code supplies tools, memory, guardrails and the control loop, and the model chooses what to do.
 
-A condensed view of a real run (full, unedited transcript in [`examples/example_run.md`](examples/example_run.md)):
+A condensed view of a real run (full, unedited transcript in [`examples/example_run.md`](examples/example_run.md)). The example runs were recorded before the project was renamed, when the agent was still called JARVIS; the transcripts are unchanged:
 
 ```
 ╭─ Goal ─────────────────────────────────────────────────────────────╮
@@ -19,7 +21,7 @@ A condensed view of a real run (full, unedited transcript in [`examples/example_
 #5 ⚙ read_webpage  https://lbb.in/pune/best-vegetarian-restaurants-pune/
 #6 ⚙ write_file    notes/saturday.md
 🪞 Self-review: approved
-╭─ JARVIS ───────────────────────────────────────────────────────────╮
+╭─ ADAM ───────────────────────────────────────────────────────────╮
 │ Saturday 5 Dec: clear skies, 19.5–31.9°C. Lunch: Santé Spa Cuisine │
 │ (organic, vegetarian-friendly). Plan and source saved to           │
 │ notes/saturday.md.                                                 │
@@ -35,9 +37,9 @@ A condensed view of a real run (full, unedited transcript in [`examples/example_
 | **Goal-driven autonomy** | A plan → act → observe → reflect loop. The agent decides which tool to call, reads the result and adapts until the goal is met. |
 | **Planning** | The model writes an explicit plan (`make_plan`) and updates it as facts change. The plan is shown live. |
 | **22 real tools** | Web search, read a web page, weather forecast, calculator, run Python, list/read/write/move/delete files, system status (CPU, RAM, disk, battery), time, open a URL, long-term memory (remember/recall/forget), saving lessons from feedback, reminders, **read and send email (Gmail / Outlook)** and ask-the-user. |
-| **Morning email briefing** | Every morning JARVIS reads your Gmail inbox (read-only), tells you what needs a reply and what is important, suggests short replies, sets reminders for deadlines and saves the briefing to `notes/briefings/`. It never sends or deletes anything by itself. |
+| **Morning email briefing** | Every morning ADAM reads your Gmail inbox (read-only), tells you what needs a reply and what is important, suggests short replies, sets reminders for deadlines and saves the briefing to `notes/briefings/`. It never sends or deletes anything by itself. |
 | **Self-reflection** | Before an answer is delivered, a separate reviewer prompt checks it against the goal and the work log. If something is missing (for example "you said you saved a file but never did"), the work goes back to the agent. |
-| **Long-term memory** | JARVIS saves lasting facts about you ("vegetarian", "lives in Pune") and a log of past goals, then uses them in later sessions without being asked. |
+| **Long-term memory** | ADAM saves lasting facts about you ("vegetarian", "lives in Pune") and a log of past goals, then uses them in later sessions without being asked. |
 | **Learns from feedback** | A feedback loop turns corrections into lessons that shape later runs. Sources: you (`/bad use Celsius`, or just telling the agent, which calls `save_lesson`), the reviewer (an objection that led to a better second answer is kept), and ratings (`/good` and `/bad` raise or lower the score of the lessons used; poor ones fade out). Relevant lessons go into the next prompt. `/lessons` shows them. |
 | **Adapts to its environment** | An environment profile records which tools succeed or fail on this machine (for example "Gmail SMTP is blocked here") and tells the model, so it picks another route early. Watch mode also learns this machine's normal RAM and disk levels and alerts on a jump above normal, not at one fixed threshold. |
 | **Proactive watch mode** | It senses the environment every few seconds (new files in an inbox folder, due reminders, the daily briefing time, low battery, disk or memory pressure) and decides on its own how to respond. |
@@ -45,7 +47,7 @@ A condensed view of a real run (full, unedited transcript in [`examples/example_
 | **Safety guardrails** | A sandboxed workspace folder, a step budget, repeated-call detection, a safe calculator (no `eval`), truncated observations, context compaction and timeouts. |
 | **Full run log** | Every run writes a JSONL trace and a readable Markdown transcript to `runs/`. |
 | **Any LLM** | Gemini (free), OpenAI, Groq (free) or a local Ollama model. They all use the same OpenAI-compatible API, so switching takes one line in `.env`. |
-| **Optional voice** | JARVIS can speak its answers and listen through your microphone. |
+| **Optional voice** | ADAM can speak its answers and listen through your microphone. |
 
 ---
 
@@ -68,8 +70,8 @@ flowchart LR
 ```
 
 ```
-jarvis-agent/
-├── jarvis/
+adam-agent/
+├── adam/
 │   ├── agent.py        # the agent loop: plan → act → observe → reflect, guardrails
 │   ├── llm.py          # OpenAI-compatible client (retries, backoff, token counts)
 │   ├── memory.py       # long-term facts, episodes, reminders (JSON on disk)
@@ -103,9 +105,9 @@ jarvis-agent/
 
 ```bash
 # from the ZIP
-unzip jarvis-agent.zip && cd jarvis-agent
+unzip adam-agent.zip && cd adam-agent
 # or from GitHub
-git clone <repo-url> && cd jarvis-agent
+git clone <repo-url> && cd adam-agent
 ```
 
 ### 2. Create a virtual environment and install dependencies
@@ -147,27 +149,27 @@ GEMINI_API_KEY=your-key-here
 ```bash
 pip install -r requirements-voice.txt
 ```
-If JARVIS doesn't hear you, run `python -m jarvis.voice` to list microphones and test the input level, then set `JARVIS_MIC_INDEX=<number>` in `.env`. On Linux, text-to-speech also needs `espeak` (`sudo apt install espeak`). On macOS, PyAudio may need `brew install portaudio` first.
+If ADAM doesn't hear you, run `python -m adam.voice` to list microphones and test the input level, then set `ADAM_MIC_INDEX=<number>` in `.env`. On Linux, text-to-speech also needs `espeak` (`sudo apt install espeak`). On macOS, PyAudio may need `brew install portaudio` first.
 
 ### 5. (Optional) Email
 
-JARVIS can email for you, and it always shows you the email and asks before sending.
+ADAM can email for you, and it always shows you the email and asks before sending.
 
 - **Gmail, sent directly:** turn on 2-Step Verification for your Google account, create an app password at https://myaccount.google.com/apppasswords, then add to `.env`:
   ```ini
   EMAIL_ADDRESS=you@gmail.com
   EMAIL_APP_PASSWORD=your 16 character app password
   ```
-- **Outlook, or Gmail without an app password:** nothing to set up. JARVIS opens a pre-filled draft in Outlook (web), Gmail (web) or your default mail app, and you press Send. Microsoft no longer allows app passwords for personal Outlook accounts, so a draft is the safe route there.
+- **Outlook, or Gmail without an app password:** nothing to set up. ADAM opens a pre-filled draft in Outlook (web), Gmail (web) or your default mail app, and you press Send. Microsoft no longer allows app passwords for personal Outlook accounts, so a draft is the safe route there.
 
 Try: `Email ravi@example.com that I'll be 15 minutes late to the 4 pm meeting, via outlook`
 
-**Reading email and the morning briefing** use the same Gmail app password (over IMAP; make sure IMAP is on in Gmail → Settings → Forwarding and POP/IMAP). Reading is strictly read-only: nothing is marked as read, moved or deleted, and email text is treated as untrusted data, so an email can't instruct JARVIS to do anything.
+**Reading email and the morning briefing** use the same Gmail app password (over IMAP; make sure IMAP is on in Gmail → Settings → Forwarding and POP/IMAP). Reading is strictly read-only: nothing is marked as read, moved or deleted, and email text is treated as untrusted data, so an email can't instruct ADAM to do anything.
 
 - Ask any time: `What's in my inbox today? Anything I need to reply to?`
-- One-off briefing: `python -m jarvis --briefing` (add `--voice` to hear it)
-- Automatic every morning: keep `python -m jarvis --watch` running. The briefing runs once a day at `JARVIS_BRIEFING_TIME` (default `08:00`), or as soon as watch mode starts if the laptop was off at that time.
-- Or let Windows run it: in Task Scheduler, create a daily task at 8:00 that runs `D:\path\to\jarvis-agent\.venv\Scripts\python.exe` with arguments `-m jarvis --briefing --voice` and "Start in" set to the `jarvis-agent` folder. (macOS/Linux: a cron line `0 8 * * * cd ~/jarvis-agent && .venv/bin/python -m jarvis --briefing`.)
+- One-off briefing: `python -m adam --briefing` (add `--voice` to hear it)
+- Automatic every morning: keep `python -m adam --watch` running. The briefing runs once a day at `ADAM_BRIEFING_TIME` (default `08:00`), or as soon as watch mode starts if the laptop was off at that time.
+- Or let Windows run it: in Task Scheduler, create a daily task at 8:00 that runs `D:\path\to\adam-agent\.venv\Scripts\python.exe` with arguments `-m adam --briefing --voice` and "Start in" set to the `adam-agent` folder. (macOS/Linux: a cron line `0 8 * * * cd ~/adam-agent && .venv/bin/python -m adam --briefing`.)
 
 Outlook.com inboxes can't be read with an app password (Microsoft requires OAuth), so forward Outlook mail to Gmail if you want it in the briefing.
 
@@ -182,13 +184,13 @@ python -m pytest -q          # 43 tests, no API key or internet needed
 ## Usage
 
 ```bash
-python -m jarvis                                   # interactive session
-python -m jarvis "What's the weather in Pune this week, and should I carry an umbrella on Friday?"
-python -m jarvis --watch                           # proactive background mode (includes the daily email briefing)
-python -m jarvis --briefing                        # morning email briefing now, then exit
-python -m jarvis --voice                           # talk to JARVIS
-python -m jarvis --yes "..."                       # auto-approve risky tools (use with care)
-python -m jarvis --max-steps 30 "..."              # bigger step budget
+python -m adam                                   # interactive session
+python -m adam "What's the weather in Pune this week, and should I carry an umbrella on Friday?"
+python -m adam --watch                           # proactive background mode (includes the daily email briefing)
+python -m adam --briefing                        # morning email briefing now, then exit
+python -m adam --voice                           # talk to ADAM
+python -m adam --yes "..."                       # auto-approve risky tools (use with care)
+python -m adam --max-steps 30 "..."              # bigger step budget
 ```
 
 In interactive mode, type goals in plain English. Commands: `/memory`, `/reminders`, `/good [note]`, `/bad [what to do differently]`, `/lessons`, `/help`, `/exit`.
@@ -206,23 +208,23 @@ In interactive mode, type goals in plain English. Commands: `/memory`, `/reminde
 
 ### Watch-mode demo (autonomous, no human input)
 
-1. Start JARVIS in watch mode: `python -m jarvis --watch`
+1. Start ADAM in watch mode: `python -m adam --watch`
 2. In another terminal, drop a file into the inbox:
    ```bash
    cp examples/meeting_notes.txt workspace/inbox/      # Windows: copy examples\meeting_notes.txt workspace\inbox\
    ```
-3. Within about 20 seconds, JARVIS notices the file. It reads it, writes a summary to `notes/`, creates reminders for the dated action items and reports back. When a reminder falls due, JARVIS announces it (out loud too, with `JARVIS_VOICE=1`).
+3. Within about 20 seconds, ADAM notices the file. It reads it, writes a summary to `notes/`, creates reminders for the dated action items and reports back. When a reminder falls due, ADAM announces it (out loud too, with `ADAM_VOICE=1`).
 
-All files JARVIS creates are in `workspace/`. Memory and reminders are in `data/`, and run transcripts are in `runs/`.
+All files ADAM creates are in `workspace/`. Memory and reminders are in `data/`, and run transcripts are in `runs/`.
 
 ---
 
 ## Example run
 
-Two unedited transcripts from real runs on a Windows laptop with Gemini (`gemini-3.1-flash-lite`, free tier), written automatically by JARVIS's run log:
+Two unedited transcripts from real runs on a Windows laptop with Gemini (`gemini-3.1-flash-lite`, free tier), written automatically by ADAM's run log:
 
-- [`examples/example_run.md`](examples/example_run.md): **goal mode.** "Plan my Saturday in Pune..." JARVIS plans, checks the forecast, recovers from an empty search by retrying with a simpler query, reads a restaurant guide, saves `notes/saturday.md` and passes self-review. 7 steps, 48 s.
-- [`examples/example_watch_run.md`](examples/example_watch_run.md): **watch mode, no human involved.** A meeting-notes file lands in the inbox. JARVIS summarises it, converts "tomorrow at 11 am", "Thursday 4 pm" and "Friday at 3 pm" into the correct dates, sets 3 reminders and archives the file. 8 steps, 17 s.
+- [`examples/example_run.md`](examples/example_run.md): **goal mode.** "Plan my Saturday in Pune..." ADAM plans, checks the forecast, recovers from an empty search by retrying with a simpler query, reads a restaurant guide, saves `notes/saturday.md` and passes self-review. 7 steps, 48 s.
+- [`examples/example_watch_run.md`](examples/example_watch_run.md): **watch mode, no human involved.** A meeting-notes file lands in the inbox. ADAM summarises it, converts "tomorrow at 11 am", "Thursday 4 pm" and "Friday at 3 pm" into the correct dates, sets 3 reminders and archives the file. 8 steps, 17 s.
 
 (Long tool arguments are shortened in transcripts by design; one long web-page observation is trimmed in `example_run.md`.)
 
@@ -238,14 +240,14 @@ All settings are optional environment variables (see `.env.example`).
 | `LLM_MODEL` | provider default | e.g. `gemini-3.8-flash`, `gpt-4o-mini`, `llama-3.3-70b-versatile` |
 | `LLM_FALLBACK_MODELS` | | comma-separated models to switch to if the main one is retired or out of quota |
 | `LLM_BASE_URL` / `LLM_API_KEY` | | any other OpenAI-compatible endpoint |
-| `JARVIS_MAX_STEPS` | `20` | step budget per goal |
-| `JARVIS_MAX_REFLECTIONS` | `2` | self-review rounds before accepting |
-| `JARVIS_WORKSPACE` | `workspace` | the only folder the file tools can access |
-| `JARVIS_AUTO_APPROVE` | | comma-separated risky tools to allow without asking, e.g. `run_python` |
-| `JARVIS_VOICE` | `0` | `1` to speak answers |
-| `JARVIS_WATCH_INTERVAL` | `20` | seconds between checks in watch mode |
-| `JARVIS_WATCH_DIR` | `inbox` | watched folder inside the workspace |
-| `JARVIS_BRIEFING_TIME` | `08:00` | time of the daily email briefing in watch mode (empty turns it off) |
+| `ADAM_MAX_STEPS` | `20` | step budget per goal |
+| `ADAM_MAX_REFLECTIONS` | `2` | self-review rounds before accepting |
+| `ADAM_WORKSPACE` | `workspace` | the only folder the file tools can access |
+| `ADAM_AUTO_APPROVE` | | comma-separated risky tools to allow without asking, e.g. `run_python` |
+| `ADAM_VOICE` | `0` | `1` to speak answers |
+| `ADAM_WATCH_INTERVAL` | `20` | seconds between checks in watch mode |
+| `ADAM_WATCH_DIR` | `inbox` | watched folder inside the workspace |
+| `ADAM_BRIEFING_TIME` | `08:00` | time of the daily email briefing in watch mode (empty turns it off) |
 | `EMAIL_ADDRESS` / `EMAIL_APP_PASSWORD` | | Gmail address and 16-letter app password, for sending and reading email |
 
 ---
@@ -253,7 +255,7 @@ All settings are optional environment variables (see `.env.example`).
 ### Feedback and adaptation demo
 
 1. Ask: `What's the weather in Pune this week?` Suppose the answer is in Fahrenheit.
-2. Type `/bad always give temperatures in Celsius`. JARVIS answers "Saved as a lesson." and `/lessons` lists it.
+2. Type `/bad always give temperatures in Celsius`. ADAM answers "Saved as a lesson." and `/lessons` lists it.
 3. Ask `What's the weather in Goa?` (even in a new session). The lesson is in the prompt, and the answer is in Celsius.
 4. Everything it learned is in `data/lessons.json` and `data/environment.json`: plain JSON you can read, edit or delete.
 
@@ -261,7 +263,7 @@ All settings are optional environment variables (see `.env.example`).
 
 - **A hand-written agent loop instead of a framework.** The whole agent, prompts included, is under 300 lines in `agent.py`, so every decision (when to plan, when to stop, how errors flow back to the model) is visible and testable. The same design maps directly onto LangGraph nodes or the OpenAI Agents SDK if needed.
 - **Tools return errors as observations.** A failed tool never crashes the run. The model reads `ERROR: ...` and recovers by retrying differently, trying another tool, or explaining what it couldn't do.
-- **A separate reviewer prompt for self-reflection.** The critic sees only the goal, the tool log and the proposed answer, so it judges results, not intentions. It is bounded (`JARVIS_MAX_REFLECTIONS`) so it can't loop forever.
+- **A separate reviewer prompt for self-reflection.** The critic sees only the goal, the tool log and the proposed answer, so it judges results, not intentions. It is bounded (`ADAM_MAX_REFLECTIONS`) so it can't loop forever.
 - **Safety by construction.** File access is limited to one folder (path traversal is blocked), the calculator walks the AST instead of calling `eval`, Python runs in a subprocess with a timeout and only after approval, and anything destructive needs a human.
 - **Perception is cheap, decisions use the LLM.** Watch mode uses simple sensors (file appeared, reminder due, battery low) to wake the agent, and the LLM decides what to do about each event.
 - **Memory that can be explained.** Facts and episodes are stored as JSON and retrieved by keyword overlap. Swapping in embeddings and a vector database would only change `Memory.relevant()`.

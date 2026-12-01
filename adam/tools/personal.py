@@ -40,7 +40,7 @@ def register(reg: ToolRegistry, ctx: ToolContext) -> None:
     def forget(text: str) -> str:
         return memory.forget(text)
 
-    @reg.register("add_reminder", "Schedule a reminder. JARVIS will announce it when it is due while running in watch mode.",
+    @reg.register("add_reminder", "Schedule a reminder. ADAM will announce it when it is due while running in watch mode.",
                   {"text": ("string", "What to remind the user about"),
                    "due": ("string", "Local date-time in ISO format, e.g. '2026-12-01T18:30'. Compute it from the current time.")})
     def add_reminder(text: str, due: str) -> str:

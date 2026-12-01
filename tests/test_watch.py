@@ -4,12 +4,12 @@ from datetime import datetime, timedelta
 
 from test_agent import APPROVE, ScriptedLLM, call, tools
 
-from jarvis.agent import Agent
-from jarvis.config import Settings
-from jarvis.display import Display
-from jarvis.memory import Reminders
-from jarvis.voice import Voice
-from jarvis.watch import Watcher
+from adam.agent import Agent
+from adam.config import Settings
+from adam.display import Display
+from adam.memory import Reminders
+from adam.voice import Voice
+from adam.watch import Watcher
 
 
 def make(tmp_path, replies):
@@ -56,7 +56,7 @@ def test_morning_briefing_fires_once_a_day_after_its_time(tmp_path):
 
 
 def test_briefing_goal_reads_mail_and_never_sends(tmp_path):
-    from jarvis.watch import briefing_goal
+    from adam.watch import briefing_goal
 
     goal = briefing_goal()
     assert "read_emails" in goal and "NEEDS A REPLY" in goal and "Never send" in goal

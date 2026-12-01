@@ -13,7 +13,7 @@ from urllib.parse import parse_qs, unquote, urlparse
 
 from .base import ToolContext, ToolRegistry
 
-HEADERS = {"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) jarvis-agent/1.0"}
+HEADERS = {"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) adam-agent/1.0"}
 TIMEOUT = 15
 
 # WMO weather interpretation codes used by Open-Meteo.

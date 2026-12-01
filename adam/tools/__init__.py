@@ -1,4 +1,4 @@
-"""Builds the full tool set for one JARVIS session."""
+"""Builds the full tool set for one ADAM session."""
 
 from __future__ import annotations
 

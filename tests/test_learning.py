@@ -5,12 +5,12 @@ from __future__ import annotations
 import pytest
 from test_agent import APPROVE, REJECT, ScriptedLLM, call, tools
 
-from jarvis.agent import Agent
-from jarvis.config import Settings
-from jarvis.display import Display
-from jarvis.learning import EnvProfile, Lessons, apply_feedback
-from jarvis.voice import Voice
-from jarvis.watch import Watcher
+from adam.agent import Agent
+from adam.config import Settings
+from adam.display import Display
+from adam.learning import EnvProfile, Lessons, apply_feedback
+from adam.voice import Voice
+from adam.watch import Watcher
 
 
 def settings_for(tmp_path, **kw):
@@ -97,7 +97,7 @@ def test_alert_thresholds_adapt_to_this_machine(tmp_path, monkeypatch):
     def snap(mem):
         return {"memory_percent": mem, "disk_percent": 50, "disk_free_gb": 100, "battery": None}
 
-    import jarvis.tools.system as system
+    import adam.tools.system as system
     readings = iter([snap(86), snap(87), snap(86), snap(97)])
     monkeypatch.setattr(system, "system_snapshot", lambda: next(readings))
     first = w._system_alerts()
