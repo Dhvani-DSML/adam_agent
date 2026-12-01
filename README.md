@@ -36,7 +36,7 @@ A condensed view of a real run (full, unedited transcript in [`examples/example_
 |---|---|
 | **Goal-driven autonomy** | A plan → act → observe → reflect loop. The agent decides which tool to call, reads the result and adapts until the goal is met. |
 | **Planning** | The model writes an explicit plan (`make_plan`) and updates it as facts change. The plan is shown live. |
-| **22 real tools** | Web search, read a web page, weather forecast, calculator, run Python, list/read/write/move/delete files, system status (CPU, RAM, disk, battery), time, open a URL, long-term memory (remember/recall/forget), saving lessons from feedback, reminders, **read and send email (Gmail / Outlook)** and ask-the-user. |
+| **24 real tools** | Web search, read a web page, weather forecast, calculator, run Python, list/read/write/move/delete files, system status (CPU, RAM, disk, battery), time, open a URL, long-term memory (remember/recall/forget), saving lessons from feedback, reminders, **read and send email (Gmail / Outlook)**, **Google Calendar** (see your upcoming events, schedule a meeting) and ask-the-user. |
 | **Morning email briefing** | Every morning ADAM reads your Gmail inbox (read-only), tells you what needs a reply and what is important, suggests short replies, sets reminders for deadlines and saves the briefing to `notes/briefings/`. It never sends or deletes anything by itself. |
 | **Self-reflection** | Before an answer is delivered, a separate reviewer prompt checks it against the goal and the work log. If something is missing (for example "you said you saved a file but never did"), the work goes back to the agent. |
 | **Long-term memory** | ADAM saves lasting facts about you ("vegetarian", "lives in Pune") and a log of past goals, then uses them in later sessions without being asked. |
@@ -87,9 +87,10 @@ adam-agent/
 │       ├── web.py      # web_search, read_webpage, get_weather
 │       ├── files.py    # sandboxed file tools
 │       ├── system.py   # time, system_status, calculator, run_python, open_url
+│       ├── calendar.py # list_calendar (private iCal address) and schedule_meeting (pre-filled Google Calendar event)
 │       ├── mail.py     # read_emails (Gmail IMAP, read-only) and send_email (Gmail SMTP or a pre-filled draft)
 │       └── personal.py # remember/recall/forget, reminders, ask_user
-├── tests/              # 57 offline tests (scripted fake LLM + fake API server)
+├── tests/              # 58 offline tests (scripted fake LLM + fake API server)
 ├── examples/           # sample file for the watch-mode demo
 ├── .env.example
 ├── requirements.txt
@@ -177,7 +178,7 @@ Outlook.com inboxes can't be read with an app password (Microsoft requires OAuth
 ### 6. Check the installation
 
 ```bash
-python -m pytest -q          # 57 tests, no API key or internet needed
+python -m pytest -q          # 58 tests, no API key or internet needed
 ```
 
 ---
@@ -254,9 +255,15 @@ All settings are optional environment variables (see `.env.example`).
 | `ADAM_WATCH_INTERVAL` | `20` | seconds between checks in watch mode |
 | `ADAM_WATCH_DIR` | `inbox` | watched folder inside the workspace |
 | `ADAM_BRIEFING_TIME` | `08:00` | time of the daily email briefing in watch mode (empty turns it off) |
+| `GOOGLE_CALENDAR_ICS_URL` | | secret iCal address of your Google Calendar (Settings → your calendar → "Secret address in iCal format"), so ADAM can see your events |
+| `ADAM_TIMEZONE` | system | IANA zone for meeting times, e.g. `Asia/Kolkata` |
 | `EMAIL_ADDRESS` / `EMAIL_APP_PASSWORD` | | Gmail address and 16-letter app password, for sending and reading email |
 
 ---
+
+### Calendar
+
+Ask: `Schedule a 30 minute call with a@example.com tomorrow at 4 pm called Project sync, with a Meet link.` ADAM checks your calendar for clashes (if `GOOGLE_CALENDAR_ICS_URL` is set), shows you the meeting for approval, then opens Google Calendar pre-filled; you press Save. No OAuth or Google Cloud project is needed. Limit: the iCal feed shows only the first occurrence of recurring events.
 
 ### Feedback and adaptation demo
 

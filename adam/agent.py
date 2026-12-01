@@ -77,7 +77,7 @@ CONTROL_TOOLS = ("make_plan", "finish")
 # Tools that only look at things. A run that used nothing else is a simple lookup, where the
 # extra reviewer call (about a second or two) costs more than it protects (ADAM_REVIEW=auto).
 READ_ONLY_TOOLS = frozenset({"get_time", "calculator", "web_search", "read_webpage", "get_weather", "list_files",
-                             "read_file", "system_status", "recall", "list_reminders", "read_emails", "ask_user"})
+                             "read_file", "system_status", "recall", "list_reminders", "read_emails", "list_calendar", "ask_user"})
 AUTO_REVIEW_AFTER_CALLS = 8   # ...unless it took this many tool calls: long chains are worth checking
 MIN_SPOKEN_CHARS = 25         # speak streamed text in chunks at least this long, so the voice does not stutter
 

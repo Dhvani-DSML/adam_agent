@@ -200,3 +200,34 @@ def test_get_time_in_another_timezone(reg):
     out = r.execute("get_time", {"timezone": "Asia/Tokyo"})
     assert "Asia/Tokyo" in out and "UTC+0900" in out
     assert "unknown timezone" in r.execute("get_time", {"timezone": "Nowhere/City"})
+
+
+ICS = """BEGIN:VCALENDAR
+BEGIN:VEVENT
+DTSTART:20261204T100000Z
+DTEND:20261204T110000Z
+SUMMARY:Design review
+LOCATION:Room 4
+END:VEVENT
+BEGIN:VEVENT
+DTSTART;VALUE=DATE:20200101
+SUMMARY:Long past
+END:VEVENT
+END:VCALENDAR
+"""
+
+
+def test_calendar_reads_ics_and_builds_a_prefilled_link(reg, monkeypatch):
+    from zoneinfo import ZoneInfo
+
+    from adam.tools.calendar import parse_ics
+
+    events = parse_ics(ICS, ZoneInfo("Asia/Kolkata"))
+    assert events[0]["title"] == "Design review" and events[0]["start"].hour == 15 and events[0]["start"].minute == 30
+    r, _ = reg
+    assert "not connected" in r.execute("list_calendar", {})
+    monkeypatch.setenv("ADAM_TIMEZONE", "Asia/Kolkata")
+    out = r.execute("schedule_meeting", {"title": "Sync", "start": "2026-12-04T16:00", "guests": "a@x.com, b@x.com", "google_meet": True})
+    assert "calendar.google.com" in out and "a%40x.com%2Cb%40x.com" in out and "20261204T103000Z" in out
+    assert "not a date" in r.execute("schedule_meeting", {"title": "x", "start": "tomorrow"})
+    assert r.get("schedule_meeting").is_risky({})
