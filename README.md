@@ -322,7 +322,7 @@ Ask: `Schedule a 30 minute call with a@example.com tomorrow at 4 pm called Proje
 
 ### Trying other models
 
-Change `LLM_PROVIDER` (and the key) in `.env`, then run `python -m adam.llmcheck`. It checks chat, tool calling (required for the agent loop) and streaming for the configured model, and prints PASS or FAIL for each. A model that cannot call tools cannot drive ADAM.
+Change `LLM_PROVIDER` (and the key) in `.env`, then run `python -m adam.llmcheck`. It checks chat, tool calling (required for the agent loop) and streaming for the configured model, and prints PASS or FAIL for each, first for the main model and then for every configured fallback (keys are never printed). A model that cannot call tools cannot drive ADAM.
 
 ### Speed
 

@@ -18,13 +18,27 @@ TOOL = {"type": "function", "function": {
 
 
 def main() -> int:
+    """Check the main model, then every configured fallback (API keys are never printed)."""
     s = Settings.from_env()
-    print(f"Provider: {s.provider}   Model: {s.model}   Endpoint: {s.base_url}")
+    ok = check_model("main", s.base_url, s.api_key, s.model, s.temperature)
+    for fb in s.fallback_models:
+        model, base_url, key = fb if isinstance(fb, tuple) else (fb, s.base_url, s.api_key)
+        check_model("fallback", base_url, key, model, s.temperature)
+    skipped = [x.strip() for x in __import__("os").getenv("LLM_FALLBACK_MODELS", "").split(",") if x.strip()]
+    if len(skipped) > len(s.fallback_models):
+        print(f"\nNote: {len(skipped) - len(s.fallback_models)} fallback entr(y/ies) were skipped because that provider's "
+              "API key is not set in .env.")
+    return 0 if ok else 1
+
+
+def check_model(label: str, base_url: str, api_key: str, model: str, temperature: float) -> bool:
+    host = base_url.split("//")[-1].split("/")[0]
+    print(f"\n[{label}] model: {model}   endpoint: {host}")
     try:
-        llm = LLMClient(s.base_url, s.api_key, s.model, s.temperature, max_retries=2)
+        llm = LLMClient(base_url, api_key, model, temperature, max_retries=2)
     except LLMError as exc:
         print(f"FAIL setup: {exc}")
-        return 1
+        return False
     results = []
 
     def check(name, fn):
@@ -60,8 +74,9 @@ def main() -> int:
     check("chat", chat)
     check("tool calling", tools)
     check("streaming", streaming)
-    print("\nUsable with ADAM." if results[:2] == [True, True] else "\nNot usable with ADAM: tool calling is required.")
-    return 0 if results[:2] == [True, True] else 1
+    usable = results[:2] == [True, True]
+    print("=> usable with ADAM" if usable else "=> NOT usable with ADAM (chat and tool calling are required)")
+    return usable
 
 
 if __name__ == "__main__":
