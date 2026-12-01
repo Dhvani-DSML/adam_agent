@@ -22,7 +22,7 @@ Every decision is made by the LLM at run time. There are no canned answers, scri
 | Terminal UI | `rich` |
 | Voice (optional) | `SpeechRecognition` + `PyAudio` with Google's free web speech recogniser for listening; Windows `System.Speech` (PowerShell) or `pyttsx3` for speaking |
 | Config | `python-dotenv` (`.env` file) |
-| Tests | `pytest`, 66 offline tests with a scripted fake model and a local fake HTTP server |
+| Tests | `pytest`, 67 offline tests with a scripted fake model and a local fake HTTP server |
 
 ## What ADAM can do
 
@@ -138,7 +138,7 @@ adam-agent/
 │       ├── calendar.py # list_calendar (private iCal address) and schedule_meeting (pre-filled Google Calendar event)
 │       ├── mail.py     # read_emails and find_email_address (Gmail IMAP, read-only), send_email (Gmail SMTP or a pre-filled draft)
 │       └── personal.py # remember/recall/forget, reminders, ask_user
-├── tests/              # 66 offline tests (scripted fake LLM + fake API server)
+├── tests/              # 67 offline tests (scripted fake LLM + fake API server)
 ├── docs/architecture.png   # architecture diagram
 ├── examples/           # recorded run transcripts and a sample file for the watch-mode demo
 ├── .env.example
@@ -222,6 +222,7 @@ Try: `Email ravi@example.com that I'll be 15 minutes late to the 4 pm meeting, v
 
 - Ask any time: `What's in my inbox today? Anything I need to reply to?`
 - One-off briefing: `python -m adam --briefing` (add `--voice` to hear it)
+- Automatic on the first start of each day: when you run `python -m adam` for the first time that day, ADAM briefs you before you type anything (system health, reminders, calendar, the 5 most important emails and which need a reply). It runs once a day, shared with watch mode. Turn it off with `ADAM_STARTUP_BRIEFING=off`.
 - Automatic every morning: keep `python -m adam --watch` running. The briefing runs once a day at `ADAM_BRIEFING_TIME` (default `08:00`), or as soon as watch mode starts if the laptop was off at that time.
 - Or let Windows run it: in Task Scheduler, create a daily task at 8:00 that runs `D:\path\to\adam-agent\.venv\Scripts\python.exe` with arguments `-m adam --briefing --voice` and "Start in" set to the `adam-agent` folder. (macOS/Linux: a cron line `0 8 * * * cd ~/adam-agent && .venv/bin/python -m adam --briefing`.)
 
@@ -230,7 +231,7 @@ Outlook.com inboxes can't be read with an app password (Microsoft requires OAuth
 ### 6. Check the installation
 
 ```bash
-python -m pytest -q          # 66 tests, no API key or internet needed
+python -m pytest -q          # 67 tests, no API key or internet needed
 ```
 
 ---
@@ -306,6 +307,7 @@ All settings are optional environment variables (see `.env.example`).
 | `ADAM_REDIS_PREFIX` | `adam` | key prefix used in Redis |
 | `ADAM_WATCH_INTERVAL` | `20` | seconds between checks in watch mode |
 | `ADAM_WATCH_DIR` | `inbox` | watched folder inside the workspace |
+| `ADAM_STARTUP_BRIEFING` | `on` | daily briefing the first time ADAM starts each day (`off` disables) |
 | `ADAM_BRIEFING_TIME` | `08:00` | time of the daily email briefing in watch mode (empty turns it off) |
 | `ADAM_GOOGLE_SEARCH` / `ADAM_SEARCH_MODEL` | `1` / `LLM_MODEL` | Google Search via Gemini grounding is on whenever `GEMINI_API_KEY` is set; `0` turns it off. It uses a little Gemini quota |
 | `TAVILY_API_KEY` / `BRAVE_API_KEY` | | optional search API keys (both have free tiers). Without one, search uses free engines that some networks block |

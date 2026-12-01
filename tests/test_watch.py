@@ -61,3 +61,12 @@ def test_briefing_goal_reads_mail_and_never_sends(tmp_path):
     goal = briefing_goal()
     assert "read_emails" in goal and "NEEDS A REPLY" in goal and "Never send" in goal
     assert datetime.now().strftime("%Y-%m-%d") in goal
+
+
+def test_daily_briefing_is_claimed_once_per_day_across_modes(tmp_path):
+    from adam.watch import claim_daily_briefing
+    _, s, _ = make(tmp_path, [])
+    day = datetime(2026, 12, 1, 9, 0)
+    assert claim_daily_briefing(s, day) is True
+    assert claim_daily_briefing(s, day + timedelta(hours=3)) is False
+    assert claim_daily_briefing(s, day + timedelta(days=1)) is True

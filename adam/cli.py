@@ -19,7 +19,7 @@ from .learning import apply_feedback
 from .llm import LLMClient, LLMError
 from .memory import Memory, Reminders
 from .voice import Voice
-from .watch import Watcher, briefing_goal
+from .watch import Watcher, briefing_goal, claim_daily_briefing
 
 BANNER = r"""
  █████╗ ██████╗  █████╗ ███╗   ███╗
@@ -117,6 +117,10 @@ def repl(agent: Agent, display: RichDisplay, voice: Voice, memory: Memory, setti
     greeting = "Good to see you. What shall we get done?"
     display.console.print(f"[bold green]ADAM:[/] {greeting}")
     voice.say(greeting)
+    if settings.startup_briefing and claim_daily_briefing(settings):
+        display.info("First start today: preparing your daily briefing (system, reminders, calendar, mail)...")
+        result = agent.run(briefing_goal())
+        voice.deliver(result.answer, result.streamed)
     history: list[tuple[str, str]] = []
     while True:
         heard = voice.listen() if settings.voice else None
