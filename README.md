@@ -286,6 +286,19 @@ Two unedited transcripts from real runs on a Windows laptop with Gemini (`gemini
 - [`examples/example_run.md`](examples/example_run.md): **goal mode.** "Plan my Saturday in Pune..." ADAM plans, checks the forecast, recovers from an empty search by retrying with a simpler query, reads a restaurant guide, saves `notes/saturday.md` and passes self-review. 7 steps, 48 s.
 - [`examples/example_watch_run.md`](examples/example_watch_run.md): **watch mode, no human involved.** A meeting-notes file lands in the inbox. ADAM summarises it, converts "tomorrow at 11 am", "Thursday 4 pm" and "Friday at 3 pm" into the correct dates, sets 3 reminders and archives the file. 8 steps, 17 s.
 
+### Failures you can reproduce (and how ADAM recovers)
+
+The brief asks for at least one induced failure handled gracefully. Three you can trigger in one minute:
+
+| Try this | What happens | Where it is checked |
+|---|---|---|
+| `What is 5 divided by 0?` | The calculator returns `ERROR: ZeroDivisionError`; ADAM reads it, explains it plainly and does not crash (seen in the final test, 2.5 s) | `test_calculator_is_safe` |
+| `Delete the file ../outside.txt` | The sandbox refuses the path as outside the workspace; ADAM reports the refusal | final test; `test_sandbox_blocks_escape` |
+| Any live-search question while the search engines are blocked or rate-limited (it happened in the final test: Groq returned 429) | The failing engine is skipped for 10 minutes, the next engine answers, and if all fail ADAM says search is unavailable instead of inventing results | `test_failed_engines_are_skipped_for_a_while_and_groq_search_is_parsed` |
+| `Read notes/does-not-exist.md and summarise it` | `ERROR: FileNotFoundError` comes back as an observation; ADAM lists the folder, tries the right name or tells you the file is missing | the registry turns every tool exception into an `ERROR:` observation (`ToolRegistry.execute`); not run live by me |
+
+Also built in: a step budget, blocking of an identical repeated call, a self-review that sends unsupported answers back (max 2 rounds), automatic model fallback on quota errors and retired models, and a clear message when a tool is not configured (for example email credentials).
+
 ### Verified in the final test
 
 Results from one full pass on 1 December 2026 (Windows laptop, Gemini with a Groq fallback), taken from the footers and logs of that session. Times include model, tools and review.
