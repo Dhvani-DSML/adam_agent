@@ -281,3 +281,28 @@ def test_keyed_search_apis_are_used_when_a_key_is_set(monkeypatch):
     out = web._search_all("gold rate", 3)
     assert "Gold today" in out and "Rs 1,30,000" in out and not out.startswith("NOTE")
     assert calls[0][0] == "https://api.tavily.com/search" and calls[0][1]["Authorization"] == "Bearer t-key"
+
+
+def test_google_grounded_search_returns_answer_and_sources(monkeypatch):
+    import requests
+
+    from adam.tools import web
+
+    seen = {}
+
+    class Resp:
+        def raise_for_status(self):
+            pass
+
+        def json(self):
+            return {"candidates": [{"content": {"parts": [{"text": "Gold is Rs 1,31,000 per 10 g today."}]},
+                                    "groundingMetadata": {"groundingChunks": [{"web": {"uri": "http://src/1", "title": "Goodreturns"}}]}}]}
+
+    monkeypatch.setattr(requests, "post", lambda url, **kw: seen.update(url=url, body=kw["json"]) or Resp())
+    monkeypatch.setenv("GEMINI_API_KEY", "g-key")
+    monkeypatch.setenv("LLM_MODEL", "gemini-3.5-flash-lite")
+    monkeypatch.setattr(web, "metasearch", lambda q, n: [])
+    monkeypatch.setattr(web, "ddg_search", lambda q, n: [])
+    out = web._search_all("gold rate india", 3)
+    assert "Rs 1,31,000" in out and "Goodreturns" in out and "http://src/1" in out
+    assert seen["url"].endswith("gemini-3.5-flash-lite:generateContent") and seen["body"]["tools"] == [{"google_search": {}}]

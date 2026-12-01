@@ -14,7 +14,7 @@ Every decision is made by the LLM at run time. There are no canned answers, scri
 | LLM | **Google Gemini** (default preset `gemini-3.8-flash`; my recorded runs used `gemini-3.6-flash`, set in `.env`, with fallback models), called through Gemini's OpenAI-compatible endpoint |
 | LLM client | the official `openai` Python SDK, wrapped in our own `LLMClient` (retries with backoff, automatic model fallback, token streaming, Gemini thought-signature handling) |
 | Agent framework | **none**: the plan / act / observe / reflect loop is written by hand in `adam/agent.py` |
-| Web | optional Tavily or Brave Search API for reliable live search, `ddgs` (metasearch), `requests` + `beautifulsoup4` (pages, DuckDuckGo and Wikipedia fallbacks), Open-Meteo APIs (weather, free, no key) |
+| Web | **Google Search** through Gemini's grounding tool (same Gemini key), optional Tavily or Brave Search API, `ddgs` (metasearch), `requests` + `beautifulsoup4` (pages, DuckDuckGo and Wikipedia fallbacks), Open-Meteo APIs (weather, free, no key) |
 | Email | Gmail SMTP (send) and IMAP (read-only) with a Google App Password, using Python's `smtplib`, `imaplib` and `email` |
 | Calendar | Google Calendar secret iCal feed (read) and pre-filled event links (schedule) |
 | Machine awareness | `psutil` (CPU, RAM, disk, battery, processes) |
@@ -22,7 +22,7 @@ Every decision is made by the LLM at run time. There are no canned answers, scri
 | Terminal UI | `rich` |
 | Voice (optional) | `SpeechRecognition` + `PyAudio` with Google's free web speech recogniser for listening; Windows `System.Speech` (PowerShell) or `pyttsx3` for speaking |
 | Config | `python-dotenv` (`.env` file) |
-| Tests | `pytest`, 62 offline tests with a scripted fake model and a local fake HTTP server |
+| Tests | `pytest`, 63 offline tests with a scripted fake model and a local fake HTTP server |
 
 ## What ADAM can do
 
@@ -137,7 +137,7 @@ adam-agent/
 │       ├── calendar.py # list_calendar (private iCal address) and schedule_meeting (pre-filled Google Calendar event)
 │       ├── mail.py     # read_emails (Gmail IMAP, read-only) and send_email (Gmail SMTP or a pre-filled draft)
 │       └── personal.py # remember/recall/forget, reminders, ask_user
-├── tests/              # 62 offline tests (scripted fake LLM + fake API server)
+├── tests/              # 63 offline tests (scripted fake LLM + fake API server)
 ├── docs/architecture.png   # architecture diagram
 ├── examples/           # recorded run transcripts and a sample file for the watch-mode demo
 ├── .env.example
@@ -226,7 +226,7 @@ Outlook.com inboxes can't be read with an app password (Microsoft requires OAuth
 ### 6. Check the installation
 
 ```bash
-python -m pytest -q          # 62 tests, no API key or internet needed
+python -m pytest -q          # 63 tests, no API key or internet needed
 ```
 
 ---
@@ -303,6 +303,7 @@ All settings are optional environment variables (see `.env.example`).
 | `ADAM_WATCH_INTERVAL` | `20` | seconds between checks in watch mode |
 | `ADAM_WATCH_DIR` | `inbox` | watched folder inside the workspace |
 | `ADAM_BRIEFING_TIME` | `08:00` | time of the daily email briefing in watch mode (empty turns it off) |
+| `ADAM_GOOGLE_SEARCH` / `ADAM_SEARCH_MODEL` | `1` / `LLM_MODEL` | Google Search via Gemini grounding is on whenever `GEMINI_API_KEY` is set; `0` turns it off. It uses a little Gemini quota |
 | `TAVILY_API_KEY` / `BRAVE_API_KEY` | | optional search API keys (both have free tiers). Without one, search uses free engines that some networks block |
 | `GOOGLE_CALENDAR_ICS_URL` | | secret iCal address of your Google Calendar (Settings → your calendar → "Secret address in iCal format"), so ADAM can see your events |
 | `ADAM_TIMEZONE` | system | IANA zone for meeting times, e.g. `Asia/Kolkata` |
@@ -354,7 +355,7 @@ Memory is plain JSON in `data/` by default: `memory.json` (facts and past goals)
 
 ## Limitations and next steps
 
-- Web search uses Tavily or Brave when a key is set, otherwise free sources (the `ddgs` metasearch library, DuckDuckGo's HTML page, then Wikipedia), which some networks block. Without a key, live questions such as prices may not be answerable.
+- Web search uses Google (Gemini grounding), Tavily or Brave when available, otherwise free sources (the `ddgs` metasearch library, DuckDuckGo's HTML page, then Wikipedia), which some networks block. Without a key, live questions such as prices may not be answerable.
 - Memory retrieval is keyword-based. Embeddings (for example Redis vector search) would handle synonyms better.
 - `run_python` runs in a subprocess, not a container. A Docker or Firecracker sandbox would be the next step before giving it more autonomy.
 - Email reading covers Gmail only (IMAP with an app password); Outlook.com needs OAuth through Microsoft Graph.

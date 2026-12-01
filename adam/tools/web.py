@@ -1,6 +1,6 @@
-"""Web tools: search, read a page, weather. Free by default; a Tavily or Brave key is optional and makes search more reliable.
+"""Web tools: search, read a page, weather. Free by default; Google (through Gemini grounding), Tavily or Brave make search more reliable.
 
-* search: Tavily or Brave Search API when a key is set, plus the `ddgs` metasearch library (several engines), then DuckDuckGo's
+* search: Google Search via Gemini grounding (same Gemini key), Tavily or Brave when a key is set, plus the `ddgs` metasearch library (several engines), then DuckDuckGo's
   HTML endpoint, then Wikipedia search, whichever answers first.
 * read_webpage: downloads a page and strips it to readable text.
 * weather: Open-Meteo geocoding + forecast APIs.
@@ -62,6 +62,28 @@ def ddg_search(query: str, max_results: int) -> list[dict]:
     return results
 
 
+def google_search(query: str, max_results: int) -> list[dict]:
+    """Google Search through Gemini's "grounding with Google Search" tool. It uses the same GEMINI_API_KEY (no extra
+    signup) and returns a short answer written from live Google results plus the source pages."""
+    import requests
+
+    model = os.getenv("ADAM_SEARCH_MODEL") or os.getenv("LLM_MODEL") or "gemini-3.5-flash-lite"
+    r = requests.post(f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
+                      headers={"x-goog-api-key": os.environ["GEMINI_API_KEY"]}, timeout=SEARCH_TIMEOUT + 6,
+                      json={"contents": [{"parts": [{"text": f"{query}\n\nAnswer briefly with the current figures and dates."}]}],
+                            "tools": [{"google_search": {}}]})
+    r.raise_for_status()
+    cand = (r.json().get("candidates") or [{}])[0]
+    text = "".join(p.get("text", "") for p in cand.get("content", {}).get("parts", [])).strip()
+    sources = [c["web"] for c in cand.get("groundingMetadata", {}).get("groundingChunks", []) if c.get("web", {}).get("uri")]
+    if not text:
+        return []
+    hits = [{"title": "Google Search answer (live)", "url": sources[0]["uri"] if sources else "https://www.google.com/search?q=" + query.replace(" ", "+"),
+             "snippet": text[:1500]}]
+    hits += [{"title": src.get("title", "source"), "url": src["uri"], "snippet": ""} for src in sources[: max(0, max_results - 1)]]
+    return hits
+
+
 def tavily_search(query: str, max_results: int) -> list[dict]:
     """Tavily search API (free tier, key in TAVILY_API_KEY): built for AI agents and reliable from any network."""
     import requests
@@ -120,13 +142,14 @@ def _search_all(query: str, max_results: int) -> str:
     from concurrent.futures import TimeoutError as FutureTimeout  # a different class from TimeoutError before Python 3.11
 
     errors: list[str] = []
-    engines = ([tavily_search] if os.getenv("TAVILY_API_KEY") else []) + ([brave_search] if os.getenv("BRAVE_API_KEY") else []) \
+    engines = ([google_search] if os.getenv("GEMINI_API_KEY") and os.getenv("ADAM_GOOGLE_SEARCH", "1") != "0" else []) \
+        + ([tavily_search] if os.getenv("TAVILY_API_KEY") else []) + ([brave_search] if os.getenv("BRAVE_API_KEY") else []) \
         + [metasearch, ddg_search]  # keyed APIs only when a key is configured
     pool = ThreadPoolExecutor(max_workers=len(engines))
     try:
         futures = {pool.submit(engine, query, max_results): engine.__name__ for engine in engines}
         try:
-            for future in as_completed(futures, timeout=SEARCH_TIMEOUT + 2):
+            for future in as_completed(futures, timeout=SEARCH_TIMEOUT + 7):
                 try:
                     hits = future.result()
                 except Exception as exc:  # network blocked, layout change, ...
