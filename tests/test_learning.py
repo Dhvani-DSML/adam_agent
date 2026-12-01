@@ -105,3 +105,13 @@ def test_alert_thresholds_adapt_to_this_machine(tmp_path, monkeypatch):
     w.state.data["last_alert"].clear()
     assert w._system_alerts() == [] and w._system_alerts() == []   # 86-87% is normal here: no nagging
     assert [e["alert"] for e in w._system_alerts()] == ["memory"]  # 97% is a real jump (and above the hard limit)
+
+
+def test_slow_tools_are_reported_to_the_model(tmp_path):
+    env = EnvProfile(tmp_path)
+    for secs in (12.0, 9.0, 11.0):
+        env.record_tool("web_search", "results", secs)
+    env.record_tool("get_time", "noon", 0.0)
+    env.record_tool("get_time", "noon", 0.0)
+    notes = " ".join(env.notes())
+    assert "web_search" in notes and "slow here" in notes and "get_time" not in notes

@@ -25,6 +25,7 @@ from .memory import _tokens, make_store
 
 MAX_LESSONS = 60
 DROP_BELOW = -2          # a lesson rated this badly is forgotten
+SLOW_TOOL_SECONDS = 5.0  # a tool averaging longer than this is called out to the model
 RECENT_OUTCOMES = 8      # how many recent results per tool the environment profile keeps
 BASELINE_ALPHA = 0.1     # weight of each new reading in the rolling baseline
 
@@ -114,10 +115,14 @@ class EnvProfile:
         self.store = make_store(data_dir, "environment", {"tools": {}, "baseline": {}})
 
     # ---- tools that work (or not) on this machine
-    def record_tool(self, name: str, result: str) -> None:
+    def record_tool(self, name: str, result: str, seconds: float | None = None) -> None:
         ok = not result.startswith("ERROR")
         entry = self.store.data["tools"].setdefault(name, {"recent": [], "last_error": ""})
         entry["recent"] = (entry["recent"] + [ok])[-RECENT_OUTCOMES:]
+        if seconds is not None:  # how long this tool really takes on this machine and network
+            avg = entry.get("avg_seconds")
+            entry["avg_seconds"] = round(seconds if avg is None else avg + 0.3 * (seconds - avg), 2)
+            entry["timed"] = entry.get("timed", 0) + 1
         if not ok:
             entry["last_error"] = result[:160]
         self.store.save()
@@ -129,6 +134,11 @@ class EnvProfile:
             if total >= 2 and failed / total >= 0.5:
                 out.append(f"`{name}` failed {failed} of its last {total} uses on this machine "
                            f"(last error: {e['last_error']}). Expect trouble: try another approach early.")
+        for name, e in sorted(self.store.data["tools"].items()):
+            if e.get("timed", 0) >= 2 and e.get("avg_seconds", 0) >= SLOW_TOOL_SECONDS:
+                out.append(f"`{name}` is slow here (about {e['avg_seconds']:.0f} s per call). The user wants quick answers: "
+                           f"call it at most once or twice, never for things another tool or your own knowledge can answer, "
+                           f"and issue independent calls together.")
         for metric, label in (("memory_percent", "memory"), ("disk_percent", "disk")):
             if metric in self.store.data["baseline"]:
                 out.append(f"Normal {label} use on this machine is about {self.store.data['baseline'][metric]:.0f}%.")

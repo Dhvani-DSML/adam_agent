@@ -89,7 +89,7 @@ adam-agent/
 │       ├── system.py   # time, system_status, calculator, run_python, open_url
 │       ├── mail.py     # read_emails (Gmail IMAP, read-only) and send_email (Gmail SMTP or a pre-filled draft)
 │       └── personal.py # remember/recall/forget, reminders, ask_user
-├── tests/              # 55 offline tests (scripted fake LLM + fake API server)
+├── tests/              # 57 offline tests (scripted fake LLM + fake API server)
 ├── examples/           # sample file for the watch-mode demo
 ├── .env.example
 ├── requirements.txt
@@ -177,7 +177,7 @@ Outlook.com inboxes can't be read with an app password (Microsoft requires OAuth
 ### 6. Check the installation
 
 ```bash
-python -m pytest -q          # 55 tests, no API key or internet needed
+python -m pytest -q          # 57 tests, no API key or internet needed
 ```
 
 ---
@@ -270,6 +270,7 @@ All settings are optional environment variables (see `.env.example`).
 - **Streaming.** Text appears (and is spoken, sentence by sentence) as the model generates it, including the text of the final answer. If the provider cannot stream, ADAM falls back to normal replies automatically.
 - **Smart review.** The separate self-review call is skipped for simple read-only lookups and for answers already streamed; it still runs after actions (sending email, writing files, running code) and long tool chains. Use `ADAM_REVIEW=always` for maximum caution.
 - **Interrupt.** Press any key while ADAM is speaking and it stops at once, so you can ask again (on Linux/macOS press Enter).
+- **Learns how slow each tool is.** ADAM times every tool on your machine and network. If one averages over 5 s (a slow web search, say), the model is told so in its prompt and uses it sparingly.
 - **Voice.** The microphone is calibrated once, and the end-of-speech pause is 1.2 s by default.
 - **Where the time goes.** Every answer ends with a footer such as `first words 1.1s · model 2.4s (2 calls) · tools 0.8s · review 0.0s`, and the same numbers are in the run log.
 

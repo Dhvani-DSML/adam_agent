@@ -343,9 +343,10 @@ class Agent:
 
     def _run_tool(self, name: str, args: dict) -> str:
         """Run a tool and remember whether it worked here (the environment profile)."""
+        t0 = time.time()
         result = self.tools.execute(name, args)
         if name not in CONTROL_TOOLS and not result.startswith(("ERROR: missing", "ERROR: unexpected", "ERROR: unknown")):
-            self.env.record_tool(name, result)
+            self.env.record_tool(name, result, time.time() - t0)
         return result
 
     @staticmethod
