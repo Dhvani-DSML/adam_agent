@@ -9,12 +9,16 @@
 from __future__ import annotations
 
 import re
+import time
 from urllib.parse import parse_qs, unquote, urlparse
 
 from .base import ToolContext, ToolRegistry
 
 HEADERS = {"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) adam-agent/1.0"}
 TIMEOUT = 15
+SEARCH_TIMEOUT = 6      # a search engine that has not answered in 6 s is skipped: the next one is usually faster
+CACHE_SECONDS = 600     # identical searches within 10 minutes are answered from memory
+_search_cache: dict[tuple[str, int], tuple[float, str]] = {}
 
 # WMO weather interpretation codes used by Open-Meteo.
 WMO = {0: "clear sky", 1: "mainly clear", 2: "partly cloudy", 3: "overcast", 45: "fog", 48: "rime fog",
@@ -33,7 +37,7 @@ def _clean_ddg_link(href: str) -> str:
 def metasearch(query: str, max_results: int) -> list[dict]:
     from ddgs import DDGS  # optional dependency; ImportError just moves on to the next engine
 
-    hits = DDGS(timeout=TIMEOUT).text(query, max_results=max_results) or []
+    hits = DDGS(timeout=SEARCH_TIMEOUT).text(query, max_results=max_results) or []
     return [{"title": h.get("title", ""), "url": h.get("href", ""), "snippet": h.get("body", "")} for h in hits if h.get("href")]
 
 
@@ -41,7 +45,7 @@ def ddg_search(query: str, max_results: int) -> list[dict]:
     import requests
     from bs4 import BeautifulSoup
 
-    r = requests.post("https://html.duckduckgo.com/html/", data={"q": query}, headers=HEADERS, timeout=TIMEOUT)
+    r = requests.post("https://html.duckduckgo.com/html/", data={"q": query}, headers=HEADERS, timeout=SEARCH_TIMEOUT)
     r.raise_for_status()
     soup = BeautifulSoup(r.text, "html.parser")
     results = []
@@ -60,7 +64,7 @@ def ddg_search(query: str, max_results: int) -> list[dict]:
 def wikipedia_search(query: str, max_results: int) -> list[dict]:
     import requests
 
-    r = requests.get("https://en.wikipedia.org/w/api.php", headers=HEADERS, timeout=TIMEOUT, params={
+    r = requests.get("https://en.wikipedia.org/w/api.php", headers=HEADERS, timeout=SEARCH_TIMEOUT, params={
         "action": "query", "list": "search", "srsearch": query, "format": "json", "srlimit": max_results})
     r.raise_for_status()
     return [{"title": h["title"], "url": "https://en.wikipedia.org/wiki/" + h["title"].replace(" ", "_"),
@@ -86,6 +90,9 @@ def register(reg: ToolRegistry, ctx: ToolContext) -> None:
                   {"query": ("string", "Search query"), "max_results": ("integer", "1-10, default 6")}, required=["query"])
     def web_search(query: str, max_results: int = 6) -> str:
         max_results = max(1, min(int(max_results), 10))
+        cached = _search_cache.get((query.lower().strip(), max_results))
+        if cached and time.time() - cached[0] < CACHE_SECONDS:
+            return cached[1]
         errors = []
         for engine in (metasearch, ddg_search, wikipedia_search):
             try:
@@ -94,7 +101,9 @@ def register(reg: ToolRegistry, ctx: ToolContext) -> None:
                 errors.append(f"{engine.__name__}: {exc}")
                 continue
             if hits:
-                return "\n\n".join(f"[{i}] {h['title']}\n{h['url']}\n{h['snippet']}" for i, h in enumerate(hits, 1))
+                text = "\n\n".join(f"[{i}] {h['title']}\n{h['url']}\n{h['snippet']}" for i, h in enumerate(hits, 1))
+                _search_cache[(query.lower().strip(), max_results)] = (time.time(), text)
+                return text
         return "No results. " + "; ".join(errors)
 
     @reg.register("read_webpage", "Download a web page and return its readable text (truncated).",

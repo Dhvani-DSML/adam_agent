@@ -212,10 +212,10 @@ def test_auto_review_skips_simple_lookups_but_not_actions(settings):
     assert len(never.requests) == 2
 
     settings.review = "auto"
-    long_chain = ScriptedLLM([tools(call("get_time", n)) for n in range(4)] + [tools(call("finish", answer="ok")), APPROVE])
-    settings.max_steps = 10
+    long_chain = ScriptedLLM([tools(call("get_time", n)) for n in range(8)] + [tools(call("finish", answer="ok")), APPROVE])
+    settings.max_steps = 12
     Agent(long_chain, settings).run("keep checking")
-    assert len(long_chain.requests) == 6                                 # four tool calls: worth a review
+    assert len(long_chain.requests) == 10                                # eight tool calls: worth a review
 
 
 def test_answer_is_streamed_spoken_and_not_repeated(settings):
