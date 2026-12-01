@@ -78,6 +78,12 @@ def register(reg: ToolRegistry, ctx: ToolContext) -> None:
         try:
             now = datetime.now(ZoneInfo(timezone))
         except (ZoneInfoNotFoundError, ValueError, OSError):
+            from zoneinfo import available_timezones
+
+            if not available_timezones():  # Windows has no system time-zone database; the `tzdata` package supplies it
+                return ("ERROR: this computer has no time-zone database. Tell the user to run `pip install tzdata` in "
+                        "ADAM's environment (or `pip install -r requirements.txt`) and restart ADAM. Do not try to "
+                        "install anything yourself and do not use run_python for this.")
             return f"ERROR: unknown timezone '{timezone}'. Use an IANA name such as Asia/Tokyo or Europe/London."
         return now.strftime("%A %d %B %Y, %H:%M:%S %Z (UTC%z)") + f" in {timezone}"
 

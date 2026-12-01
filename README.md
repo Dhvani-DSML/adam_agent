@@ -22,7 +22,7 @@ Every decision is made by the LLM at run time. There are no canned answers, scri
 | Terminal UI | `rich` |
 | Voice (optional) | `SpeechRecognition` + `PyAudio` with Google's free web speech recogniser for listening; Windows `System.Speech` (PowerShell) or `pyttsx3` for speaking |
 | Config | `python-dotenv` (`.env` file) |
-| Tests | `pytest`, 65 offline tests with a scripted fake model and a local fake HTTP server |
+| Tests | `pytest`, 66 offline tests with a scripted fake model and a local fake HTTP server |
 
 ## What ADAM can do
 
@@ -137,7 +137,7 @@ adam-agent/
 │       ├── calendar.py # list_calendar (private iCal address) and schedule_meeting (pre-filled Google Calendar event)
 │       ├── mail.py     # read_emails (Gmail IMAP, read-only) and send_email (Gmail SMTP or a pre-filled draft)
 │       └── personal.py # remember/recall/forget, reminders, ask_user
-├── tests/              # 65 offline tests (scripted fake LLM + fake API server)
+├── tests/              # 66 offline tests (scripted fake LLM + fake API server)
 ├── docs/architecture.png   # architecture diagram
 ├── examples/           # recorded run transcripts and a sample file for the watch-mode demo
 ├── .env.example
@@ -228,7 +228,7 @@ Outlook.com inboxes can't be read with an app password (Microsoft requires OAuth
 ### 6. Check the installation
 
 ```bash
-python -m pytest -q          # 65 tests, no API key or internet needed
+python -m pytest -q          # 66 tests, no API key or internet needed
 ```
 
 ---

@@ -366,3 +366,13 @@ def test_find_email_address_searches_inbox_and_sent_headers_only(reg, monkeypatc
     selected = [c.args[0] for c in imap.select.call_args_list]
     assert selected == ["INBOX", '"[Gmail]/Sent Mail"'] and all(c.kwargs.get("readonly") for c in imap.select.call_args_list)
     assert all("BODY.PEEK" in c.args[1] for c in imap.fetch.call_args_list)
+
+
+def test_missing_timezone_database_gives_a_clear_instruction(reg, monkeypatch):
+    import zoneinfo
+
+    r, _ = reg
+    monkeypatch.setattr(zoneinfo, "ZoneInfo", lambda name: (_ for _ in ()).throw(zoneinfo.ZoneInfoNotFoundError(name)))
+    monkeypatch.setattr(zoneinfo, "available_timezones", lambda: set())
+    out = r.execute("get_time", {"timezone": "Asia/Tokyo"})
+    assert "pip install tzdata" in out and "Do not try to install" in out
