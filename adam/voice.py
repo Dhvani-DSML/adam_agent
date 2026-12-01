@@ -141,7 +141,7 @@ class Voice:
         try:
             if not self._hinted:
                 self._hinted = True
-                print("(press a key while I'm speaking to interrupt me)")
+                print("(press a key, or Ctrl+C, while I'm speaking to interrupt me)")
             if self._tts == "windows":
                 proc = self._proc = subprocess.Popen(
                     ["powershell", "-NoProfile", "-NonInteractive", "-Command", _WINDOWS_TTS],
@@ -150,12 +150,16 @@ class Voice:
                 proc.stdin.write(plain.encode("utf-8"))
                 proc.stdin.close()
                 deadline = time.monotonic() + 120
-                while proc.poll() is None and time.monotonic() < deadline:
-                    if self._key_pressed():
-                        self.stop()
-                        print("(interrupted)")
-                        break
-                    time.sleep(0.05)
+                try:
+                    while proc.poll() is None and time.monotonic() < deadline:
+                        if self._key_pressed():
+                            self.stop()
+                            print("(interrupted)")
+                            break
+                        time.sleep(0.05)
+                except KeyboardInterrupt:  # Ctrl+C also works, e.g. in terminals where single key presses can't be read
+                    self.stop()
+                    print("(interrupted)")
                 if proc.poll() is None:
                     proc.kill()
                 proc.wait()

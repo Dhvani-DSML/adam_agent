@@ -67,9 +67,19 @@ def system_snapshot() -> dict:
 
 def register(reg: ToolRegistry, ctx: ToolContext) -> None:
 
-    @reg.register("get_time", "Current local date, time and weekday.")
-    def get_time() -> str:
-        return datetime.now().astimezone().strftime("%A %d %B %Y, %H:%M:%S %Z (UTC%z)")
+    @reg.register("get_time", "Current date, time and weekday: local by default, or in any place via an IANA timezone "
+                  "such as 'Asia/Tokyo' or 'America/New_York'. Use this for 'what time is it in <city>'; no search or maths needed.",
+                  {"timezone": ("string", "Optional IANA timezone name, e.g. Asia/Tokyo; omit for local time")}, required=[])
+    def get_time(timezone: str = "") -> str:
+        if not timezone:
+            return datetime.now().astimezone().strftime("%A %d %B %Y, %H:%M:%S %Z (UTC%z)")
+        from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+        try:
+            now = datetime.now(ZoneInfo(timezone))
+        except (ZoneInfoNotFoundError, ValueError, OSError):
+            return f"ERROR: unknown timezone '{timezone}'. Use an IANA name such as Asia/Tokyo or Europe/London."
+        return now.strftime("%A %d %B %Y, %H:%M:%S %Z (UTC%z)") + f" in {timezone}"
 
     @reg.register("system_status", "Check this computer: CPU, memory, disk, battery and the heaviest processes.")
     def system_status() -> dict:

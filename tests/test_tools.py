@@ -193,3 +193,10 @@ def test_read_emails_is_read_only_and_marks_content_untrusted(reg, monkeypatch):
     imap.select.assert_called_once_with("INBOX", readonly=True)
     assert "BODY.PEEK" in imap.fetch.call_args.args[1]          # never marks mail as read
     assert "[UNREAD] From: Priya Shah" in out and "untrusted data" in out and "<email>Can you confirm" in out
+
+
+def test_get_time_in_another_timezone(reg):
+    r, _ = reg
+    out = r.execute("get_time", {"timezone": "Asia/Tokyo"})
+    assert "Asia/Tokyo" in out and "UTC+0900" in out
+    assert "unknown timezone" in r.execute("get_time", {"timezone": "Nowhere/City"})
