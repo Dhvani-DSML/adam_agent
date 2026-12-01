@@ -246,3 +246,14 @@ def test_timing_is_reported(settings):
     llm = ScriptedLLM([tools(call("finish", answer="hi")), APPROVE])
     result = Agent(llm, settings).run("hello")
     assert set(result.timing) >= {"model", "tools", "review", "model_calls"} and result.timing["model_calls"] == 1
+
+
+def test_double_escaped_line_breaks_in_prose_arguments_are_repaired():
+    from adam.agent import fix_escaped_newlines
+
+    broken = {"body": "Hi Dhvani,\\n\\nBest regards,\\nDhvani", "to": "a@b.c", "code": "print('a\\nb')"}
+    fixed = fix_escaped_newlines(broken)
+    assert fixed["body"] == "Hi Dhvani,\n\nBest regards,\nDhvani"
+    assert fixed["code"] == broken["code"] and fixed["to"] == "a@b.c"          # code is never touched
+    already_fine = {"body": "line one\nline two with a literal \\n inside"}
+    assert fix_escaped_newlines(already_fine) == already_fine

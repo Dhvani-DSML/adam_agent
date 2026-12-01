@@ -84,6 +84,20 @@ MIN_SPOKEN_CHARS = 25         # speak streamed text in chunks at least this long
 _SENTENCE_END = re.compile(r".+?[.!?](?=\s)", re.S)
 
 
+TEXT_ARGS = ("body", "content", "description")  # free-text arguments that are written out as prose
+
+
+def fix_escaped_newlines(args: dict) -> dict:
+    """Some models double-escape line breaks, so an email body arrives as `Hi Dhvani,\\n\\nBest regards` with a literal
+    backslash-n. If a prose argument has no real line break but contains that sequence, turn it into real ones."""
+    fixed = dict(args)
+    for key in TEXT_ARGS:
+        value = fixed.get(key)
+        if isinstance(value, str) and "\n" not in value and "\\n" in value:
+            fixed[key] = value.replace("\\r\\n", "\n").replace("\\n", "\n")
+    return fixed
+
+
 class _LiveText:
     """Receives streamed text during one model call: shows it immediately and passes finished sentences to the voice."""
 
@@ -303,6 +317,7 @@ class Agent:
             trace.log("tool", step=step, name=call.name, raw_arguments=call.arguments, result=result)
             return result
 
+        args = fix_escaped_newlines(args)
         self._actions += 1
         self._used_tools.add(call.name)
         self.display.tool_call(self._actions, call.name, args)
