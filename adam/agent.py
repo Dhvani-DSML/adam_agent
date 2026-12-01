@@ -336,6 +336,8 @@ class Agent:
 
         self._timing["tools"] += time.time() - t0
         limit = self.settings.tool_output_chars
+        if call.name == "read_emails":
+            limit = max(limit, 9000)  # a full inbox listing must not be cut off
         if len(result) > limit:
             result = result[:limit] + f"\n...[truncated {len(result) - limit} characters]"
         self.display.observation(result)
