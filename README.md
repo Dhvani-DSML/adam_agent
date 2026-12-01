@@ -120,13 +120,14 @@ flowchart LR
 adam-agent/
 ├── adam/
 │   ├── agent.py        # the agent loop: plan → act → observe → reflect, guardrails
-│   ├── llm.py          # OpenAI-compatible client (retries, backoff, token counts)
+│   ├── llm.py          # OpenAI-compatible client (retries, backoff, streaming, model/provider fallback)
+│   ├── llmcheck.py     # `python -m adam.llmcheck`: tests a model for chat, tool calling and streaming
 │   ├── memory.py       # long-term facts, episodes, reminders (JSON on disk, or Redis)
 │   ├── learning.py     # lessons from feedback + environment profile (adaptive thresholds, failing tools)
 │   ├── watch.py        # proactive mode: perceive environment, trigger autonomous runs
 │   ├── display.py      # terminal UI (Rich); swappable
 │   ├── trace.py        # JSONL + Markdown run logs
-│   ├── voice.py        # optional text-to-speech / speech-to-text
+│   ├── voice.py        # optional speech output and input, key-press interrupt
 │   ├── config.py       # settings and provider presets from .env
 │   ├── cli.py          # command-line entry point
 │   └── tools/
@@ -135,13 +136,14 @@ adam-agent/
 │       ├── files.py    # sandboxed file tools
 │       ├── system.py   # time, system_status, calculator, run_python, open_url
 │       ├── calendar.py # list_calendar (private iCal address) and schedule_meeting (pre-filled Google Calendar event)
-│       ├── mail.py     # read_emails (Gmail IMAP, read-only) and send_email (Gmail SMTP or a pre-filled draft)
+│       ├── mail.py     # read_emails and find_email_address (Gmail IMAP, read-only), send_email (Gmail SMTP or a pre-filled draft)
 │       └── personal.py # remember/recall/forget, reminders, ask_user
 ├── tests/              # 66 offline tests (scripted fake LLM + fake API server)
 ├── docs/architecture.png   # architecture diagram
 ├── examples/           # recorded run transcripts and a sample file for the watch-mode demo
 ├── .env.example
 ├── requirements.txt
+├── requirements-voice.txt   # optional: microphone and speech libraries
 └── requirements-redis.txt   # optional: pip install redis
 ```
 
@@ -157,7 +159,7 @@ adam-agent/
 # from the ZIP
 unzip adam-agent.zip && cd adam-agent
 # or from GitHub
-git clone <repo-url> && cd adam-agent
+git clone https://github.com/Dhvani-DSML/adam_agent.git adam-agent && cd adam-agent
 ```
 
 ### 2. Create a virtual environment and install dependencies
