@@ -10,6 +10,7 @@
 from __future__ import annotations
 
 import argparse
+import os
 import sys
 
 from .agent import Agent
@@ -17,7 +18,9 @@ from .config import Settings
 from .display import RichDisplay
 from .learning import apply_feedback
 from .llm import LLMClient, LLMError
+from .mcp_client import attach_mcp
 from .memory import Memory, Reminders
+from .vectors import make_embedder
 from .voice import Voice
 from .watch import Watcher, briefing_goal, claim_daily_briefing
 
@@ -68,17 +71,22 @@ def main(argv: list[str] | None = None) -> int:
         return 1
     voice = Voice(settings.voice)
     memory = Memory(settings.data_dir)
+    memory.embedder = make_embedder(settings)
     display.console.print(f"[cyan]{BANNER}[/]")
     display.info(f"model: {settings.provider}/{settings.model} · workspace: {settings.workspace.resolve()}")
     display.info(f"voice: {voice.status()}")
+    display.info(f"memory: {'meaning (vector) + keyword' if memory.embedder else 'keyword'} search, stored in "
+                 f"{'Redis' if os.getenv('ADAM_REDIS_URL') else 'JSON files'}")
 
     try:
         if args.watch:
             watch_agent = Agent(llm, settings, display, memory, interactive=False)
             watch_agent.speak = voice.say_async if settings.voice else None
+            connect_mcp(watch_agent, display)
             Watcher(watch_agent, settings, display, voice).loop()
             return 0
         agent = Agent(llm, settings, display, memory, interactive=True)
+        connect_mcp(agent, display)
         if settings.voice:
             agent.ctx.ask_user = make_voice_ask(voice, display)  # follow-up questions are spoken and heard too
             agent.speak = voice.say_async                         # speak the answer while it is still being written
@@ -93,6 +101,16 @@ def main(argv: list[str] | None = None) -> int:
     except LLMError as exc:
         display.info(str(exc), "red")
         return 1
+
+
+def connect_mcp(agent: Agent, display: RichDisplay) -> None:
+    """Register the tools of the MCP servers listed in mcp_servers.json, if any (see adam/mcp_client.py)."""
+    client, added, errors = attach_mcp(agent.tools)
+    if added:
+        display.info(f"MCP: {len(added)} tool(s) from external servers: {', '.join(added)} (each needs your approval)")
+    for name, err in errors.items():
+        display.info(f"MCP: could not start '{name}': {err}", "yellow")
+    agent.mcp = client
 
 
 def make_voice_ask(voice: Voice, display: RichDisplay):

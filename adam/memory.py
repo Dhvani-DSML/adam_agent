@@ -6,9 +6,9 @@ Two kinds of memory:
   * episodes - a one-line record of each finished goal, so ADAM knows what it
                did before ("Yesterday I planned your Goa trip, saved to notes/goa.md").
 
-Retrieval is deliberately simple and explainable: keyword overlap between the
-new goal and each fact, plus the most recent items. Swapping in embeddings +
-a vector DB is a contained change in `relevant()`.
+Retrieval is simple and explainable: keyword overlap between the new goal and each
+fact, plus the most recent items. When an embedder is attached (see vectors.py),
+facts are also matched by meaning with cosine similarity over embedding vectors.
 """
 
 from __future__ import annotations
@@ -20,6 +20,10 @@ import threading
 from datetime import datetime
 from pathlib import Path
 from typing import Any
+
+from .vectors import cosine, fact_key
+
+SEMANTIC_THRESHOLD = 0.55  # cosine similarity above which a fact counts as related to the goal
 
 STOPWORDS = {"a", "an", "the", "and", "or", "of", "to", "for", "in", "on", "at", "is", "are", "was", "be", "i", "me", "my", "you", "your",
              "it", "this", "that", "with", "what", "do", "does", "can", "please", "adam"}
@@ -85,6 +89,9 @@ def make_store(data_dir: Path, name: str, default: Any) -> JsonStore | RedisStor
 class Memory:
     def __init__(self, data_dir: Path):
         self.store = make_store(data_dir, "memory", {"facts": [], "episodes": []})
+        self.vectors = make_store(data_dir, "vectors", {})   # fact text hash -> embedding (Redis when configured)
+        self.embedder = None                                 # set by the CLI when vector memory is on
+        self._query_cache: dict[str, list[float]] = {}
 
     @property
     def facts(self) -> list[dict]:
@@ -117,8 +124,32 @@ class Memory:
 
     def search(self, query: str, limit: int = 8) -> list[dict]:
         q = _tokens(query)
-        scored = [(len(q & _tokens(f["fact"] + " " + f.get("category", ""))), i, f) for i, f in enumerate(self.facts)]
+        semantic = self._semantic_scores(query) if self.embedder else {}
+        scored = []
+        for i, f in enumerate(self.facts):
+            overlap = len(q & _tokens(f["fact"] + " " + f.get("category", "")))
+            sim = semantic.get(fact_key(f["fact"]), 0.0)
+            score = overlap + (2 * sim if sim >= SEMANTIC_THRESHOLD else 0.0)
+            scored.append((score, i, f))
         return [f for score, _, f in sorted(scored, key=lambda s: (-s[0], -s[1])) if score > 0][:limit]
+
+    def _semantic_scores(self, query: str) -> dict[str, float]:
+        """Cosine similarity of the query to every fact; {} (keyword matching only) if embeddings fail."""
+        try:
+            missing = [f["fact"] for f in self.facts if fact_key(f["fact"]) not in self.vectors.data]
+            if missing:
+                for text, vec in zip(missing, self.embedder.embed(missing)):
+                    self.vectors.data[fact_key(text)] = vec
+                self.vectors.save()
+            if query not in self._query_cache:
+                self._query_cache[query] = self.embedder.embed([query])[0]
+            qv = self._query_cache[query]
+            return {fact_key(f["fact"]): cosine(qv, self.vectors.data[fact_key(f["fact"])]) for f in self.facts
+                    if fact_key(f["fact"]) in self.vectors.data}
+        except Exception as exc:
+            print(f"[memory] vector search unavailable ({type(exc).__name__}); using keyword matching.")
+            self.embedder = None
+            return {}
 
     def relevant(self, goal: str, limit: int = 10) -> list[str]:
         """Facts worth putting in the prompt for this goal: best keyword matches, then the newest ones."""

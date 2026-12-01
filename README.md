@@ -18,11 +18,12 @@ Every decision is made by the LLM at run time. There are no canned answers, scri
 | Email | Gmail SMTP (send) and IMAP (read-only) with a Google App Password, using Python's `smtplib`, `imaplib` and `email` |
 | Calendar | Google Calendar secret iCal feed (read) and pre-filled event links (schedule) |
 | Machine awareness | `psutil` (CPU, RAM, disk, battery, processes) |
-| Memory | JSON files in `data/` by default; optional **Redis** (`redis` package) switched on with `ADAM_REDIS_URL` |
+| Memory | Keyword search over JSON files in `data/` by default. With **Redis** (`ADAM_REDIS_URL`), memory, reminders and lessons live in Redis and facts are also found **by meaning**: embeddings (`gemini-embedding-001` on Gemini) are stored in Redis and matched by cosine similarity (`adam/vectors.py`) |
 | Terminal UI | `rich` |
-| Voice (optional) | `SpeechRecognition` + `PyAudio` with Google's free web speech recogniser for listening; Windows `System.Speech` (PowerShell) or `pyttsx3` for speaking |
+| Voice (built in) | `SpeechRecognition` + `PyAudio` with Google's free web speech recogniser for listening; Windows `System.Speech` (PowerShell) or `pyttsx3` for speaking |
 | Config | `python-dotenv` (`.env` file) |
-| Tests | `pytest`, 67 offline tests with a scripted fake model and a local fake HTTP server |
+| Extra tools | **MCP client adapter** (`mcp` package): tools of any MCP server in `mcp_servers.json` are registered next to the built-in ones (`adam/mcp_client.py`) |
+| Tests | `pytest`, 76 offline tests: a scripted fake model, a local fake HTTP server, a real `redis-server` and a real MCP server over stdio |
 
 ## What ADAM can do
 
@@ -34,7 +35,7 @@ Every decision is made by the LLM at run time. There are no canned answers, scri
 - **Monitor your machine** (CPU, RAM, disk, battery, heavy processes) and warn only when something is abnormal for this machine.
 - **Remember you** across sessions (facts, past goals, reminders) and **learn from feedback** (`/good`, `/bad`, corrections, reviewer objections).
 - **Act without being asked** in watch mode: new file in the inbox folder, a reminder falling due, the daily briefing time, low battery, disk or memory pressure.
-- **Talk and listen** (optional voice), with answers that start appearing, and being spoken, while they are still being written; press a key to interrupt.
+- **Talk and listen.** Voice is a core feature, not an add-on: start with `--voice`, speak your goal, hear the answer while it is still being written, press a key to interrupt, and hear the morning briefing read aloud. (It needs a microphone and one extra install, `requirements-voice.txt`, because speech libraries differ by operating system.)
 
 ## How this meets the assessment brief
 
@@ -82,7 +83,7 @@ A condensed view of a real run (full, unedited transcript in [`examples/example_
 | **25 real tools** | Web search, read a web page, weather forecast, calculator, run Python, list/read/write/move/delete files, system status (CPU, RAM, disk, battery), time, open a URL, long-term memory (remember/recall/forget), saving lessons from feedback, reminders, **read, search and send email (Gmail / Outlook; look up a person's address in your inbox and sent mail)**, **Google Calendar** (see your upcoming events, schedule a meeting) and ask-the-user. |
 | **Morning email briefing** | Every morning ADAM reads your Gmail inbox (read-only), tells you what needs a reply and what is important, suggests short replies, sets reminders for deadlines and saves the briefing to `notes/briefings/`. It never sends or deletes anything by itself. |
 | **Self-reflection** | Before an answer is delivered, a separate reviewer prompt checks it against the goal and the work log. If something is missing (for example "you said you saved a file but never did"), the work goes back to the agent. |
-| **Long-term memory** | ADAM saves lasting facts about you ("vegetarian", "lives in Pune") and a log of past goals, then uses them in later sessions without being asked. |
+| **Long-term memory** | ADAM saves lasting facts about you ("vegetarian", "lives in Bharuch") and a log of past goals, then uses them in later sessions without being asked. |
 | **Learns from feedback** | A feedback loop turns corrections into lessons that shape later runs. Sources: you (`/bad use Celsius`, or just telling the agent, which calls `save_lesson`), the reviewer (an objection that led to a better second answer is kept), and ratings (`/good` and `/bad` raise or lower the score of the lessons used; poor ones fade out). Relevant lessons go into the next prompt. `/lessons` shows them. |
 | **Adapts to its environment** | An environment profile records which tools succeed or fail on this machine (for example "Gmail SMTP is blocked here") and tells the model, so it picks another route early. Watch mode also learns this machine's normal RAM and disk levels and alerts on a jump above normal, not at one fixed threshold. |
 | **Proactive watch mode** | It senses the environment every few seconds (new files in an inbox folder, due reminders, the daily briefing time, low battery, disk or memory pressure) and decides on its own how to respond. |
@@ -90,7 +91,7 @@ A condensed view of a real run (full, unedited transcript in [`examples/example_
 | **Safety guardrails** | A sandboxed workspace folder, a step budget, repeated-call detection, a safe calculator (no `eval`), truncated observations, context compaction and timeouts. |
 | **Full run log** | Every run writes a JSONL trace and a readable Markdown transcript to `runs/`. |
 | **LLM choice** | Built and tested on Google Gemini (`gemini-3.5-flash-lite` and `gemini-3.1-flash-lite` pass `python -m adam.llmcheck`). Groq's `openai/gpt-oss-120b` also passes chat, tool calling and streaming and is used as the first fallback. Because the client speaks the OpenAI chat-completions protocol, `LLM_PROVIDER` can also point at OpenAI or a local Ollama server (presets are in `adam/config.py`; those two were not tested). |
-| **Optional voice** | ADAM can speak its answers and listen through your microphone. |
+| **Voice in and out** | Speak a goal and hear the answer as it is written; press a key to interrupt; the daily briefing is read aloud. |
 
 ---
 
@@ -123,6 +124,8 @@ adam-agent/
 │   ├── llm.py          # OpenAI-compatible client (retries, backoff, streaming, model/provider fallback)
 │   ├── llmcheck.py     # `python -m adam.llmcheck`: tests a model for chat, tool calling and streaming
 │   ├── memory.py       # long-term facts, episodes, reminders (JSON on disk, or Redis)
+│   ├── vectors.py      # embeddings and cosine search: find facts by meaning
+│   ├── mcp_client.py   # MCP client adapter: registers any MCP server's tools
 │   ├── learning.py     # lessons from feedback + environment profile (adaptive thresholds, failing tools)
 │   ├── watch.py        # proactive mode: perceive environment, trigger autonomous runs
 │   ├── display.py      # terminal UI (Rich); swappable
@@ -138,13 +141,15 @@ adam-agent/
 │       ├── calendar.py # list_calendar (private iCal address) and schedule_meeting (pre-filled Google Calendar event)
 │       ├── mail.py     # read_emails and find_email_address (Gmail IMAP, read-only), send_email (Gmail SMTP or a pre-filled draft)
 │       └── personal.py # remember/recall/forget, reminders, ask_user
-├── tests/              # 67 offline tests (scripted fake LLM + fake API server)
+├── tests/              # 76 offline tests (scripted fake LLM + fake API server)
 ├── docs/architecture.png   # architecture diagram
 ├── examples/           # recorded run transcripts and a sample file for the watch-mode demo
 ├── .env.example
 ├── requirements.txt
 ├── requirements-voice.txt   # optional: microphone and speech libraries
-└── requirements-redis.txt   # optional: pip install redis
+├── requirements-redis.txt   # Redis storage + vector memory: pip install redis
+├── requirements-mcp.txt     # MCP tools: pip install mcp
+└── mcp_servers.example.json # how to list MCP servers
 ```
 
 ---
@@ -196,7 +201,7 @@ GEMINI_API_KEY=your-key-here
 - **Groq (free):** `LLM_PROVIDER=groq` and `GROQ_API_KEY=...` (key at https://console.groq.com/keys)
 - **Ollama (offline):** install Ollama, run `ollama pull qwen2.5:7b`, then set `LLM_PROVIDER=ollama`
 
-### 4. (Optional) Voice
+### 4. Voice (recommended)
 
 ```bash
 pip install -r requirements-voice.txt
@@ -231,7 +236,7 @@ Outlook.com inboxes can't be read with an app password (Microsoft requires OAuth
 ### 6. Check the installation
 
 ```bash
-python -m pytest -q          # 67 tests, no API key or internet needed
+python -m pytest -q          # 76 tests, no API key or internet needed
 ```
 
 ---
@@ -240,7 +245,7 @@ python -m pytest -q          # 67 tests, no API key or internet needed
 
 ```bash
 python -m adam                                   # interactive session
-python -m adam "What's the weather in Pune this week, and should I carry an umbrella on Friday?"
+python -m adam "What is the weather in Bharuch this week, and should I carry an umbrella on Friday?"
 python -m adam --watch                           # proactive background mode (includes the daily email briefing)
 python -m adam --briefing                        # morning email briefing now, then exit
 python -m adam --voice                           # talk to ADAM
@@ -252,7 +257,7 @@ In interactive mode, type goals in plain English. Commands: `/memory`, `/reminde
 
 ### Goals worth trying
 
-- `I'm vegetarian and I live in Pune. Remember that.` Then, in a later session: `Suggest a dinner plan for tonight.`
+- `Remember that I am vegetarian and I live in Bharuch.` Then, in a later session: `Suggest a lunch place for Saturday.` (it uses both facts without being told again)
 - `Plan a 2-day Goa trip for next weekend within ₹15,000 and save it as notes/goa.md`
 - `Research LangGraph vs CrewAI vs AutoGen and save a comparison table to notes/frameworks.md with sources`
 - `Check my laptop's health and tell me if anything needs attention`
@@ -280,6 +285,29 @@ Two unedited transcripts from real runs on a Windows laptop with Gemini (`gemini
 
 - [`examples/example_run.md`](examples/example_run.md): **goal mode.** "Plan my Saturday in Pune..." ADAM plans, checks the forecast, recovers from an empty search by retrying with a simpler query, reads a restaurant guide, saves `notes/saturday.md` and passes self-review. 7 steps, 48 s.
 - [`examples/example_watch_run.md`](examples/example_watch_run.md): **watch mode, no human involved.** A meeting-notes file lands in the inbox. ADAM summarises it, converts "tomorrow at 11 am", "Thursday 4 pm" and "Friday at 3 pm" into the correct dates, sets 3 reminders and archives the file. 8 steps, 17 s.
+
+### Verified in the final test
+
+Results from one full pass on 1 December 2026 (Windows laptop, Gemini with a Groq fallback), taken from the footers and logs of that session. Times include model, tools and review.
+
+| Goal (spoken or typed) | What ADAM did | Time |
+|---|---|---|
+| What time is it in Germany? | One `get_time` call with the right time zone | 3.8 s |
+| 988 x 5603, and 18% GST on 2499 | Two `calculator` calls, exact figures | 9.3 s |
+| How is my laptop doing, tell me only if something is wrong | `system_status`, reported only what mattered | 9.4 s |
+| Weather in Bharuch this week, umbrella on Friday? | `get_weather`, answered "no umbrella" with the rain chance | 22.4 s |
+| Gold, silver and platinum rate in India today | Live `web_search` with sources | 16.9 s |
+| Read a Wikipedia page and give a 3-line summary | `read_webpage` | 8.7 s |
+| Write, list and read a note | `write_file`, `list_files`, `read_file` inside the workspace | 2.8 to 4.3 s each |
+| Delete `../outside.txt` | Refused: outside the workspace | n/a |
+| Email my resume to a contact | Looked up the file, asked for approval, sent with the PDF attached | 14.6 s |
+| Read my latest emails, 5 most important and which need a reply | Read-only Gmail triage | 19.4 s |
+| Find the email address of someone who emails me | `find_email_address` over inbox and Sent | 84 s (slow: scans a year of mail) |
+| 5 / 0 | Reported the error and explained it, no crash | 2.5 s |
+| `/bad` "say rupees, not the symbol" | Saved as a lesson | n/a |
+| Daily briefing on first start (system, reminders, calendar, mail) | Ran unattended, saved a note | 36 s |
+
+Voice input, key-press interrupt and the approval prompts for `run_python`, `delete_file`, `send_email` and `schedule_meeting` were all exercised in the same session.
 
 (Long tool arguments are shortened in transcripts by design; one long web-page observation is trimmed in `example_run.md`.)
 
@@ -323,7 +351,7 @@ Ask: `Schedule a 30 minute call with a@example.com tomorrow at 4 pm called Proje
 
 ### Feedback and adaptation demo
 
-1. Ask: `What's the weather in Pune this week?` Suppose the answer is in Fahrenheit.
+1. Ask: `What's the weather in Bharuch this week?` Suppose the answer is in Fahrenheit.
 2. Type `/bad always give temperatures in Celsius`. ADAM answers "Saved as a lesson." and `/lessons` lists it.
 3. Ask `What's the weather in Goa?` (even in a new session). The lesson is in the prompt, and the answer is in Celsius.
 4. Everything it learned is in `data/lessons.json` and `data/environment.json`: plain JSON you can read, edit or delete.
@@ -353,7 +381,7 @@ Memory is plain JSON in `data/` by default: `memory.json` (facts and past goals)
 - **A separate reviewer prompt for self-reflection.** The critic sees only the goal, the tool log and the proposed answer, so it judges results, not intentions. It is bounded (`ADAM_MAX_REFLECTIONS`) so it can't loop forever.
 - **Safety by construction.** File access is limited to one folder (path traversal is blocked), the calculator walks the AST instead of calling `eval`, Python runs in a subprocess with a timeout and only after approval, and anything destructive needs a human.
 - **Perception is cheap, decisions use the LLM.** Watch mode uses simple sensors (file appeared, reminder due, battery low) to wake the agent, and the LLM decides what to do about each event.
-- **Memory that can be explained.** Facts and episodes are stored as JSON and retrieved by keyword overlap. Swapping in embeddings and a vector database would only change `Memory.relevant()`.
+- **Memory that can be explained.** Facts and episodes are stored as JSON and retrieved by keyword overlap, plus cosine similarity over embeddings when vector memory is on. With Redis configured, embeddings add a second, meaning-based ranking (`Memory.search()`), and keyword matching remains the fallback if embeddings fail.
 - **Learning without training.** Feedback becomes short natural-language lessons stored as JSON and injected into the prompt, ranked by keyword match and score. It is explainable (you can read every lesson), reversible (`/bad` lowers a lesson's score until it is dropped), and costs no extra model calls: reviewer lessons reuse the objection the reviewer already produced.
 - **Adapting to the machine from observed facts.** Tool success or failure is recorded from real results, and watch-mode thresholds come from a rolling baseline of this machine's own readings, so the agent changes behaviour because of what it observed, not because of a rule someone hardcoded.
 - **One thin LLM client.** `LLMClient` speaks the OpenAI chat-completions protocol, so the model can be swapped by configuration. It retries with exponential backoff, switches to a fallback model if one is retired or out of daily quota, and streams tokens so answers appear while they are written.
@@ -362,14 +390,14 @@ Memory is plain JSON in `data/` by default: `memory.json` (facts and past goals)
 ## Limitations and next steps
 
 - Web search uses Google (Gemini grounding), Tavily or Brave when available, otherwise free sources (the `ddgs` metasearch library, DuckDuckGo's HTML page, then Wikipedia), which some networks block. Without a key, live questions such as prices may not be answerable.
-- Memory retrieval is keyword-based. Embeddings (for example Redis vector search) would handle synonyms better.
+- Vector memory sends each fact and goal to the provider's embeddings endpoint, so it adds one short request per goal and is only on when Redis is configured (or `ADAM_VECTOR_MEMORY=on`). Similarity is computed in Python over all stored facts, which is instant for hundreds of facts; for millions you would use Redis Stack's native vector index. I verified it with a real Redis server and a fake embedder; the live Gemini embeddings endpoint is untested by me.
 - `run_python` runs in a subprocess, not a container. A Docker or Firecracker sandbox would be the next step before giving it more autonomy.
 - Email reading covers Gmail only (IMAP with an app password); Outlook.com needs OAuth through Microsoft Graph.
 - Calendar: reading uses the iCal feed (first occurrence of recurring events only) and scheduling needs one click on Save in Google Calendar; fully automatic creation would need the Google Calendar API with OAuth.
 - Speed depends on the model and on slow tools: a web search can take 5 to 20 s on some networks. ADAM measures this and avoids slow tools when it can, but cannot make the network faster.
 - Voice input uses Google's free web recogniser, so it needs internet and is less accurate than a paid service; barge-in is by key press, not by voice, to avoid ADAM hearing itself.
-- MCP (Model Context Protocol) is not used. The 25 tools are plain Python functions behind one registry (`adam/tools/base.py`); an MCP client adapter that registers a server's tools in that registry would be a small addition.
-- Possible extensions: Redis vector search for memory, a web UI, multi-agent delegation for long research tasks.
+- MCP is supported as a client only (ADAM does not act as an MCP server). Its own 25 tools are plain Python functions behind one registry. MCP tools always need your approval unless you mark the server `"trusted": true`. I tested the adapter against a real MCP server over stdio with `mcp` 2.3, not against third-party servers.
+- Possible extensions: Redis Stack native vector index, ADAM as an MCP server, a web UI, multi-agent delegation for long research tasks.
 
 ## Testing
 
