@@ -47,6 +47,15 @@ class Voice:
         except Exception as exc:  # missing package or no audio device
             print(f"[voice] text-to-speech unavailable ({exc}); continuing in text mode.")
 
+    def status(self) -> str:
+        """One line for the start-up banner, so it is obvious whether ADAM will talk."""
+        if not self.enabled:
+            return "OFF (answers are text only; start with `python -m adam --voice` or set ADAM_VOICE=1 to hear them)"
+        if not self._tts:
+            return "ON, but no speech engine is available (see the [voice] message above)"
+        engine = "Windows System.Speech" if self._tts == "windows" else "pyttsx3"
+        return f"ON, speaking with {engine}; press a key to interrupt"
+
     def say_async(self, text: str) -> None:
         """Queue text to be spoken in the background, so ADAM can start talking while it is still writing.
         While one chunk is being spoken, later chunks pile up and are spoken together (no gaps between sentences)."""
@@ -139,6 +148,7 @@ class Voice:
         if not plain:
             return
         try:
+            self._key_pressed()  # throw away keys typed earlier (such as the Enter that sent the question)
             if not self._hinted:
                 self._hinted = True
                 print("(press a key, or Ctrl+C, while I'm speaking to interrupt me)")
@@ -244,4 +254,9 @@ def list_microphones() -> None:
 if __name__ == "__main__":
     from . import config  # noqa: F401  (loads .env so ADAM_MIC_INDEX applies)
 
-    list_microphones()
+    if sys.argv[1:2] == ["say"]:  # `python -m adam.voice say [text]`: does speech output work on this computer?
+        speaker = Voice(True)
+        print(speaker.status())
+        speaker.say(" ".join(sys.argv[2:]) or "Hello, this is ADAM. If you can hear me, speech output works.")
+    else:
+        list_microphones()

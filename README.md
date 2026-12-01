@@ -199,6 +199,8 @@ GEMINI_API_KEY=your-key-here
 ```bash
 pip install -r requirements-voice.txt
 ```
+The start-up banner says `voice: ON` or `voice: OFF`; ADAM only talks when started with `--voice` (or `ADAM_VOICE=1`). To check that speech output works on your computer: `python -m adam.voice say`.
+
 If ADAM doesn't hear you, run `python -m adam.voice` to list microphones and test the input level, then set `ADAM_MIC_INDEX=<number>` in `.env`. On Linux, text-to-speech also needs `espeak` (`sudo apt install espeak`). On macOS, PyAudio may need `brew install portaudio` first.
 
 ### 5. (Optional) Email

@@ -70,6 +70,7 @@ def main(argv: list[str] | None = None) -> int:
     memory = Memory(settings.data_dir)
     display.console.print(f"[cyan]{BANNER}[/]")
     display.info(f"model: {settings.provider}/{settings.model} · workspace: {settings.workspace.resolve()}")
+    display.info(f"voice: {voice.status()}")
 
     try:
         if args.watch:
