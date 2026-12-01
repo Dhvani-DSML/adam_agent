@@ -71,3 +71,16 @@ def test_voice_queue_keeps_order_and_wait_blocks_until_spoken():
     assert " ".join(spoken) == "First sentence. Second one. Third."
     voice.deliver("Spoken now.", already_spoken=False)
     assert spoken[-1] == "Spoken now."
+
+
+def test_interrupting_drops_the_rest_of_the_reply_and_allows_the_next_one():
+    voice, spoken = Voice(False), []
+    voice._tts = "fake"
+    voice._say_now = spoken.append
+    voice.stop()                       # you pressed a key
+    voice.say_async("Never spoken.")   # the rest of the interrupted reply is ignored
+    voice.wait()
+    assert spoken == []
+    voice.say_async("Next answer.")    # a new reply is spoken normally again
+    voice.wait()
+    assert spoken == ["Next answer."]

@@ -10,6 +10,7 @@ import shutil
 import subprocess
 import sys
 import threading
+import time
 
 
 _WINDOWS_TTS = (
@@ -31,6 +32,9 @@ class Voice:
         self._worker: threading.Thread | None = None
         self._recognizer = None   # created and calibrated once, then reused for every question
         self._mic_index: int | None = None
+        self._interrupted = threading.Event()  # set when you press a key while ADAM is talking
+        self._proc: subprocess.Popen | None = None
+        self._hinted = False
         if not enabled:
             return
         if sys.platform == "win32" and shutil.which("powershell"):
@@ -46,7 +50,7 @@ class Voice:
     def say_async(self, text: str) -> None:
         """Queue text to be spoken in the background, so ADAM can start talking while it is still writing.
         While one chunk is being spoken, later chunks pile up and are spoken together (no gaps between sentences)."""
-        if not self._tts:
+        if not self._tts or self._interrupted.is_set():
             return
         if self._worker is None:
             self._worker = threading.Thread(target=self._speak_queue, daemon=True)
@@ -57,6 +61,41 @@ class Voice:
         """Block until everything queued has been spoken (so the microphone does not hear ADAM's own voice)."""
         if self._worker is not None:
             self._queue.join()
+        self._interrupted.clear()  # the next reply may be spoken again
+
+    def stop(self) -> None:
+        """Cut ADAM off mid-sentence: drop everything still queued and kill the speech in progress."""
+        self._interrupted.set()
+        try:
+            while True:
+                self._queue.get_nowait()
+                self._queue.task_done()
+        except queue.Empty:
+            pass
+        proc = self._proc
+        if proc is not None and proc.poll() is None:
+            proc.kill()
+
+    @staticmethod
+    def _key_pressed() -> bool:
+        """True if you pressed a key (Windows) or Enter (elsewhere) since the last check."""
+        try:
+            if sys.platform == "win32":
+                import msvcrt
+
+                pressed = False
+                while msvcrt.kbhit():
+                    msvcrt.getwch()
+                    pressed = True
+                return pressed
+            import select
+
+            if sys.stdin.isatty() and select.select([sys.stdin], [], [], 0)[0]:
+                sys.stdin.readline()
+                return True
+        except Exception:
+            pass
+        return False
 
     def _speak_queue(self) -> None:
         while True:
@@ -69,7 +108,8 @@ class Voice:
             except queue.Empty:
                 pass
             try:
-                self._say_now(chunk)
+                if not self._interrupted.is_set():
+                    self._say_now(chunk)
             finally:
                 for _ in range(taken):
                     self._queue.task_done()
@@ -99,16 +139,40 @@ class Voice:
         if not plain:
             return
         try:
+            if not self._hinted:
+                self._hinted = True
+                print("(press a key while I'm speaking to interrupt me)")
             if self._tts == "windows":
-                subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", _WINDOWS_TTS],
-                               input=plain, text=True, encoding="utf-8", timeout=120,
-                               capture_output=True, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+                proc = self._proc = subprocess.Popen(
+                    ["powershell", "-NoProfile", "-NonInteractive", "-Command", _WINDOWS_TTS],
+                    stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+                proc.stdin.write(plain.encode("utf-8"))
+                proc.stdin.close()
+                deadline = time.monotonic() + 120
+                while proc.poll() is None and time.monotonic() < deadline:
+                    if self._key_pressed():
+                        self.stop()
+                        print("(interrupted)")
+                        break
+                    time.sleep(0.05)
+                if proc.poll() is None:
+                    proc.kill()
+                proc.wait()
             else:
                 import pyttsx3
 
                 engine = pyttsx3.init()  # a fresh engine per answer avoids the "speaks once" bug
                 engine.setProperty("rate", 175)
                 engine.say(plain)
+
+                def check_key(*_):
+                    if self._key_pressed():
+                        self.stop()
+                        print("(interrupted)")
+                        engine.stop()
+
+                engine.connect("started-word", check_key)
                 engine.runAndWait()
                 engine.stop()
         except Exception as exc:  # speech must never crash or block the assistant
