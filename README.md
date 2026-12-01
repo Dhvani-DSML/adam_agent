@@ -6,6 +6,49 @@ ADAM is a small, autonomous AI agent that runs on your computer. You give it a *
 
 Every decision is made by the LLM at run time. There are no canned answers, scripted flows or keyword rules. The code supplies tools, memory, guardrails and the control loop, and the model chooses what to do.
 
+## Tech stack
+
+| Layer | What is used |
+|---|---|
+| Language | Python 3.10+ (developed and run on 3.13, Windows 11) |
+| LLM | **Google Gemini** (default preset `gemini-3.8-flash`; my recorded runs used `gemini-3.6-flash`, set in `.env`, with fallback models), called through Gemini's OpenAI-compatible endpoint |
+| LLM client | the official `openai` Python SDK, wrapped in our own `LLMClient` (retries with backoff, automatic model fallback, token streaming, Gemini thought-signature handling) |
+| Agent framework | **none**: the plan / act / observe / reflect loop is written by hand in `adam/agent.py` |
+| Web | `ddgs` (metasearch), `requests` + `beautifulsoup4` (pages, DuckDuckGo and Wikipedia fallbacks), Open-Meteo APIs (weather, free, no key) |
+| Email | Gmail SMTP (send) and IMAP (read-only) with a Google App Password, using Python's `smtplib`, `imaplib` and `email` |
+| Calendar | Google Calendar secret iCal feed (read) and pre-filled event links (schedule) |
+| Machine awareness | `psutil` (CPU, RAM, disk, battery, processes) |
+| Memory | JSON files in `data/` by default; optional **Redis** (`redis` package) switched on with `ADAM_REDIS_URL` |
+| Terminal UI | `rich` |
+| Voice (optional) | `SpeechRecognition` + `PyAudio` with Google's free web speech recogniser for listening; Windows `System.Speech` (PowerShell) or `pyttsx3` for speaking |
+| Config | `python-dotenv` (`.env` file) |
+| Tests | `pytest`, 58 offline tests with a scripted fake model and a local fake HTTP server |
+
+## What ADAM can do
+
+- **Plan and carry out multi-step goals** with 24 tools and explain what it did, e.g. weather, restaurant search and a saved plan in one request.
+- **Read your Gmail inbox** (read-only) and give a **morning briefing**: what is important, what needs a reply, suggested short replies, reminders for deadlines.
+- **Send email** (Gmail SMTP, or a pre-filled Outlook/Gmail draft) after showing you the message and getting approval.
+- **Google Calendar:** list upcoming events and schedule a meeting (title, time, guests, Google Meet link) as a pre-filled event you save with one click.
+- **Work with files** inside a sandboxed `workspace/` folder, and **run Python** after approval.
+- **Monitor your machine** (CPU, RAM, disk, battery, heavy processes) and warn only when something is abnormal for this machine.
+- **Remember you** across sessions (facts, past goals, reminders) and **learn from feedback** (`/good`, `/bad`, corrections, reviewer objections).
+- **Act without being asked** in watch mode: new file in the inbox folder, a reminder falling due, the daily briefing time, low battery, disk or memory pressure.
+- **Talk and listen** (optional voice), with answers that start appearing, and being spoken, while they are still being written; press a key to interrupt.
+
+## How this meets the assessment brief
+
+| Requirement | Where it is met |
+|---|---|
+| Perceive its environment | Prompt includes time, your saved memory, past goals, lessons and the machine profile; watch mode senses files, reminders, time, battery, RAM and disk (`adam/watch.py`, `adam/learning.py`) |
+| Reason about goals | The model writes a plan with `make_plan`, adapts after each observation, and a separate reviewer prompt checks the final answer against the tool log (`adam/agent.py`) |
+| Act with minimal supervision | 24 real tools; watch mode runs with nobody at the keyboard and risky tools are automatically denied there |
+| No hardcoded responses or static outputs | No canned text anywhere: every reply and every tool choice comes from the model at run time. The tests use a scripted fake model only to test the loop |
+| Own original code | Hand-written agent, tools, memory, learning and voice code; no agent framework and no copied repositories |
+| Source code, README, install steps | This repository and README, section "Installation" below |
+| GitHub link or ZIP | https://github.com/Dhvani-DSML/adam_agent and `adam-agent.zip` |
+| Setup works without extra guidance | Installation below; `python -m pytest -q` needs no API key |
+
 A condensed view of a real run (full, unedited transcript in [`examples/example_run.md`](examples/example_run.md)). The example runs were recorded before the project was renamed, when the agent was still called JARVIS; the transcripts are unchanged:
 
 ```
@@ -46,12 +89,16 @@ A condensed view of a real run (full, unedited transcript in [`examples/example_
 | **Human in the loop for risky actions** | Sending email, running code, overwriting a file and deleting a file need your approval. In watch mode they are denied automatically. |
 | **Safety guardrails** | A sandboxed workspace folder, a step budget, repeated-call detection, a safe calculator (no `eval`), truncated observations, context compaction and timeouts. |
 | **Full run log** | Every run writes a JSONL trace and a readable Markdown transcript to `runs/`. |
-| **Any LLM** | Gemini (free), OpenAI, Groq (free) or a local Ollama model. They all use the same OpenAI-compatible API, so switching takes one line in `.env`. |
+| **LLM choice** | Built and tested on Google Gemini. Because the client speaks the OpenAI chat-completions protocol, `LLM_PROVIDER` can also point at OpenAI, Groq or a local Ollama server (presets are in `adam/config.py`; these were not part of my testing). |
 | **Optional voice** | ADAM can speak its answers and listen through your microphone. |
 
 ---
 
 ## Architecture
+
+![ADAM architecture](docs/architecture.png)
+
+The same flow as a Mermaid diagram:
 
 ```mermaid
 flowchart LR
@@ -60,7 +107,7 @@ flowchart LR
     L -- make_plan --> PL[Plan]
     PL --> L
     L -- tool call --> G{Risky?}
-    G -- no --> T[Tool registry<br/>web · files · python · system · memory · reminders]
+    G -- no --> T[Tool registry, 24 tools<br/>web · files · python · system · memory · reminders · email · calendar]
     G -- yes --> H[Ask human<br/>or deny in watch mode] --> T
     T -- observation --> L
     L -- finish(answer) --> R[Self-review<br/>critic prompt]
@@ -91,7 +138,8 @@ adam-agent/
 │       ├── mail.py     # read_emails (Gmail IMAP, read-only) and send_email (Gmail SMTP or a pre-filled draft)
 │       └── personal.py # remember/recall/forget, reminders, ask_user
 ├── tests/              # 58 offline tests (scripted fake LLM + fake API server)
-├── examples/           # sample file for the watch-mode demo
+├── docs/architecture.png   # architecture diagram
+├── examples/           # recorded run transcripts and a sample file for the watch-mode demo
 ├── .env.example
 ├── requirements.txt
 └── requirements-redis.txt   # optional: pip install redis
@@ -287,7 +335,7 @@ Memory is plain JSON in `data/` by default: `memory.json` (facts and past goals)
 
 ## Design decisions
 
-- **A hand-written agent loop instead of a framework.** The whole agent, prompts included, is under 300 lines in `agent.py`, so every decision (when to plan, when to stop, how errors flow back to the model) is visible and testable. The same design maps directly onto LangGraph nodes or the OpenAI Agents SDK if needed.
+- **A hand-written agent loop instead of a framework.** The whole agent, prompts included, lives in one file, `agent.py` (about 440 lines), so every decision (when to plan, when to stop, how errors flow back to the model) is visible and testable. The same design maps directly onto LangGraph nodes or the OpenAI Agents SDK if needed.
 - **Tools return errors as observations.** A failed tool never crashes the run. The model reads `ERROR: ...` and recovers by retrying differently, trying another tool, or explaining what it couldn't do.
 - **A separate reviewer prompt for self-reflection.** The critic sees only the goal, the tool log and the proposed answer, so it judges results, not intentions. It is bounded (`ADAM_MAX_REFLECTIONS`) so it can't loop forever.
 - **Safety by construction.** File access is limited to one folder (path traversal is blocked), the calculator walks the AST instead of calling `eval`, Python runs in a subprocess with a timeout and only after approval, and anything destructive needs a human.
@@ -295,15 +343,19 @@ Memory is plain JSON in `data/` by default: `memory.json` (facts and past goals)
 - **Memory that can be explained.** Facts and episodes are stored as JSON and retrieved by keyword overlap. Swapping in embeddings and a vector database would only change `Memory.relevant()`.
 - **Learning without training.** Feedback becomes short natural-language lessons stored as JSON and injected into the prompt, ranked by keyword match and score. It is explainable (you can read every lesson), reversible (`/bad` lowers a lesson's score until it is dropped), and costs no extra model calls: reviewer lessons reuse the objection the reviewer already produced.
 - **Adapting to the machine from observed facts.** Tool success or failure is recorded from real results, and watch-mode thresholds come from a rolling baseline of this machine's own readings, so the agent changes behaviour because of what it observed, not because of a rule someone hardcoded.
-- **Provider-agnostic.** One OpenAI-compatible client covers four providers. It retries with exponential backoff because free tiers rate-limit often.
+- **One thin LLM client.** `LLMClient` speaks the OpenAI chat-completions protocol, so the model can be swapped by configuration. It retries with exponential backoff, switches to a fallback model if one is retired or out of daily quota, and streams tokens so answers appear while they are written.
+- **Speed trade-offs are explicit.** A review pass makes the answer wait, so it runs only after real actions or long chains (`ADAM_REVIEW=auto`); simple lookups stream straight to the screen.
 
 ## Limitations and next steps
 
 - Web search uses free sources (the `ddgs` metasearch library, DuckDuckGo's HTML page, then Wikipedia). For production, a paid search API (Tavily, Brave or SerpAPI) would be more reliable.
-- Memory retrieval is keyword-based. Embeddings would handle synonyms better.
+- Memory retrieval is keyword-based. Embeddings (for example Redis vector search) would handle synonyms better.
 - `run_python` runs in a subprocess, not a container. A Docker or Firecracker sandbox would be the next step before giving it more autonomy.
 - Email reading covers Gmail only (IMAP with an app password); Outlook.com needs OAuth through Microsoft Graph.
-- Possible extensions: calendar connectors (Google APIs or MCP servers), a web UI, multi-agent delegation for long research tasks.
+- Calendar: reading uses the iCal feed (first occurrence of recurring events only) and scheduling needs one click on Save in Google Calendar; fully automatic creation would need the Google Calendar API with OAuth.
+- Speed depends on the model and on slow tools: a web search can take 5 to 20 s on some networks. ADAM measures this and avoids slow tools when it can, but cannot make the network faster.
+- Voice input uses Google's free web recogniser, so it needs internet and is less accurate than a paid service; barge-in is by key press, not by voice, to avoid ADAM hearing itself.
+- Possible extensions: Redis vector search for memory, a web UI, multi-agent delegation for long research tasks.
 
 ## Testing
 
