@@ -84,6 +84,45 @@ def page_text(html: str) -> tuple[str, str]:
     return title, re.sub(r"\n{3,}", "\n\n", text)
 
 
+def _format(hits: list[dict]) -> str:
+    return "\n\n".join(f"[{i}] {h['title']}\n{h['url']}\n{h['snippet']}" for i, h in enumerate(hits, 1))
+
+
+def _search_all(query: str, max_results: int) -> str:
+    """Ask the two web engines at the same time and take the first that has results, so one slow or blocked engine
+    no longer adds its whole timeout. Wikipedia is only a last resort and is labelled as not being live data."""
+    from concurrent.futures import ThreadPoolExecutor, as_completed
+    from concurrent.futures import TimeoutError as FutureTimeout  # a different class from TimeoutError before Python 3.11
+
+    errors: list[str] = []
+    pool = ThreadPoolExecutor(max_workers=2)
+    try:
+        futures = {pool.submit(engine, query, max_results): engine.__name__ for engine in (metasearch, ddg_search)}
+        try:
+            for future in as_completed(futures, timeout=SEARCH_TIMEOUT + 2):
+                try:
+                    hits = future.result()
+                except Exception as exc:  # network blocked, layout change, ...
+                    errors.append(f"{futures[future]}: {str(exc)[:120]}")
+                    continue
+                if hits:
+                    return _format(hits)
+                errors.append(f"{futures[future]}: no results")
+        except FutureTimeout:
+            errors.append("web engines timed out")
+    finally:
+        pool.shutdown(wait=False, cancel_futures=True)
+    try:
+        hits = wikipedia_search(query, max_results)
+    except Exception as exc:
+        return "No results. " + "; ".join(errors + [f"wikipedia_search: {str(exc)[:120]}"])
+    if not hits:
+        return "No results. " + "; ".join(errors)
+    return ("NOTE: the live web search engines returned nothing (" + "; ".join(errors) + "), so these are Wikipedia "
+            "articles, not current data. Do not repeat this search; tell the user live data could not be fetched, "
+            "or try read_webpage on a specific source page.\n\n" + _format(hits))
+
+
 def register(reg: ToolRegistry, ctx: ToolContext) -> None:
 
     @reg.register("web_search", "Search the web. Returns titles, URLs and snippets. Use read_webpage to read a result in full.",
@@ -93,18 +132,9 @@ def register(reg: ToolRegistry, ctx: ToolContext) -> None:
         cached = _search_cache.get((query.lower().strip(), max_results))
         if cached and time.time() - cached[0] < CACHE_SECONDS:
             return cached[1]
-        errors = []
-        for engine in (metasearch, ddg_search, wikipedia_search):
-            try:
-                hits = engine(query, max_results)
-            except Exception as exc:  # network blocked, layout change, ...
-                errors.append(f"{engine.__name__}: {exc}")
-                continue
-            if hits:
-                text = "\n\n".join(f"[{i}] {h['title']}\n{h['url']}\n{h['snippet']}" for i, h in enumerate(hits, 1))
-                _search_cache[(query.lower().strip(), max_results)] = (time.time(), text)
-                return text
-        return "No results. " + "; ".join(errors)
+        text = _search_all(query, max_results)
+        _search_cache[(query.lower().strip(), max_results)] = (time.time(), text)
+        return text
 
     @reg.register("read_webpage", "Download a web page and return its readable text (truncated).",
                   {"url": ("string", "Full http(s) URL"), "max_chars": ("integer", "Default 6000")}, required=["url"])

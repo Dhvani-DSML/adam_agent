@@ -231,3 +231,30 @@ def test_calendar_reads_ics_and_builds_a_prefilled_link(reg, monkeypatch):
     assert "calendar.google.com" in out and "a%40x.com%2Cb%40x.com" in out and "20261204T103000Z" in out
     assert "not a date" in r.execute("schedule_meeting", {"title": "x", "start": "tomorrow"})
     assert r.get("schedule_meeting").is_risky({})
+
+
+def test_search_uses_the_first_engine_that_answers_and_labels_wikipedia_only_results(monkeypatch):
+    import time as _time
+
+    from adam.tools import web
+
+    def slow(query, n):
+        _time.sleep(1.5)
+        return [{"title": "Slow", "url": "http://slow", "snippet": "late"}]
+
+    def fast(query, n):
+        return [{"title": "Fast", "url": "http://fast", "snippet": "quick"}]
+
+    monkeypatch.setattr(web, "metasearch", slow)
+    monkeypatch.setattr(web, "ddg_search", fast)
+    started = _time.time()
+    assert "Fast" in web._search_all("gold", 3) and _time.time() - started < 1.0
+
+    def blocked(query, n):
+        raise ConnectionError("blocked")
+
+    monkeypatch.setattr(web, "metasearch", blocked)
+    monkeypatch.setattr(web, "ddg_search", lambda q, n: [])
+    monkeypatch.setattr(web, "wikipedia_search", lambda q, n: [{"title": "Gold", "url": "http://w", "snippet": "metal"}])
+    out = web._search_all("gold price", 3)
+    assert out.startswith("NOTE:") and "blocked" in out and "not current data" in out
