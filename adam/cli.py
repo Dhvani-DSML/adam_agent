@@ -119,7 +119,9 @@ def repl(agent: Agent, display: RichDisplay, voice: Voice, memory: Memory, setti
     voice.say(greeting)
     if settings.startup_briefing and claim_daily_briefing(settings):
         display.info("First start today: preparing your daily briefing (system, reminders, calendar, mail)...")
-        result = agent.run(briefing_goal())
+        brief_agent = Agent(agent.llm, settings, display, memory, interactive=False)  # nobody approves anything: risky tools are denied
+        brief_agent.speak = voice.say_async if settings.voice else None
+        result = brief_agent.run(briefing_goal())
         voice.deliver(result.answer, result.streamed)
     history: list[tuple[str, str]] = []
     while True:
