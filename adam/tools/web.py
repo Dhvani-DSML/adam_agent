@@ -1,6 +1,6 @@
-"""Web tools: search, read a page, weather. All free, no API keys.
+"""Web tools: search, read a page, weather. Free by default; a Tavily or Brave key is optional and makes search more reliable.
 
-* search: the `ddgs` metasearch library (several engines), then DuckDuckGo's
+* search: Tavily or Brave Search API when a key is set, plus the `ddgs` metasearch library (several engines), then DuckDuckGo's
   HTML endpoint, then Wikipedia search, whichever answers first.
 * read_webpage: downloads a page and strips it to readable text.
 * weather: Open-Meteo geocoding + forecast APIs.
@@ -8,6 +8,7 @@
 
 from __future__ import annotations
 
+import os
 import re
 import time
 from urllib.parse import parse_qs, unquote, urlparse
@@ -61,6 +62,30 @@ def ddg_search(query: str, max_results: int) -> list[dict]:
     return results
 
 
+def tavily_search(query: str, max_results: int) -> list[dict]:
+    """Tavily search API (free tier, key in TAVILY_API_KEY): built for AI agents and reliable from any network."""
+    import requests
+
+    r = requests.post("https://api.tavily.com/search", timeout=SEARCH_TIMEOUT,
+                      headers={"Authorization": f"Bearer {os.environ['TAVILY_API_KEY']}"},
+                      json={"query": query, "max_results": max_results, "search_depth": "basic"})
+    r.raise_for_status()
+    return [{"title": h.get("title", ""), "url": h.get("url", ""), "snippet": h.get("content", "")[:500]}
+            for h in r.json().get("results", []) if h.get("url")]
+
+
+def brave_search(query: str, max_results: int) -> list[dict]:
+    """Brave Search API (free tier, key in BRAVE_API_KEY)."""
+    import requests
+
+    r = requests.get("https://api.search.brave.com/res/v1/web/search", timeout=SEARCH_TIMEOUT,
+                     headers={"X-Subscription-Token": os.environ["BRAVE_API_KEY"], "Accept": "application/json"},
+                     params={"q": query, "count": max_results})
+    r.raise_for_status()
+    return [{"title": h.get("title", ""), "url": h.get("url", ""), "snippet": re.sub(r"<[^>]+>", "", h.get("description", ""))}
+            for h in r.json().get("web", {}).get("results", []) if h.get("url")]
+
+
 def wikipedia_search(query: str, max_results: int) -> list[dict]:
     import requests
 
@@ -89,15 +114,17 @@ def _format(hits: list[dict]) -> str:
 
 
 def _search_all(query: str, max_results: int) -> str:
-    """Ask the two web engines at the same time and take the first that has results, so one slow or blocked engine
+    """Ask all web engines at the same time and take the first that has results, so one slow or blocked engine
     no longer adds its whole timeout. Wikipedia is only a last resort and is labelled as not being live data."""
     from concurrent.futures import ThreadPoolExecutor, as_completed
     from concurrent.futures import TimeoutError as FutureTimeout  # a different class from TimeoutError before Python 3.11
 
     errors: list[str] = []
-    pool = ThreadPoolExecutor(max_workers=2)
+    engines = ([tavily_search] if os.getenv("TAVILY_API_KEY") else []) + ([brave_search] if os.getenv("BRAVE_API_KEY") else []) \
+        + [metasearch, ddg_search]  # keyed APIs only when a key is configured
+    pool = ThreadPoolExecutor(max_workers=len(engines))
     try:
-        futures = {pool.submit(engine, query, max_results): engine.__name__ for engine in (metasearch, ddg_search)}
+        futures = {pool.submit(engine, query, max_results): engine.__name__ for engine in engines}
         try:
             for future in as_completed(futures, timeout=SEARCH_TIMEOUT + 2):
                 try:

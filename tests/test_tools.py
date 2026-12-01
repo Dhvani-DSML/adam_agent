@@ -258,3 +258,26 @@ def test_search_uses_the_first_engine_that_answers_and_labels_wikipedia_only_res
     monkeypatch.setattr(web, "wikipedia_search", lambda q, n: [{"title": "Gold", "url": "http://w", "snippet": "metal"}])
     out = web._search_all("gold price", 3)
     assert out.startswith("NOTE:") and "blocked" in out and "not current data" in out
+
+
+def test_keyed_search_apis_are_used_when_a_key_is_set(monkeypatch):
+    from adam.tools import web
+
+    calls = []
+
+    class Resp:
+        def raise_for_status(self):
+            pass
+
+        def json(self):
+            return {"results": [{"title": "Gold today", "url": "http://x/gold", "content": "Rs 1,30,000 per 10 g"}]}
+
+    import requests
+
+    monkeypatch.setattr(requests, "post", lambda url, **kw: calls.append((url, kw["headers"])) or Resp())
+    monkeypatch.setenv("TAVILY_API_KEY", "t-key")
+    monkeypatch.setattr(web, "metasearch", lambda q, n: (_ for _ in ()).throw(ConnectionError("blocked")))
+    monkeypatch.setattr(web, "ddg_search", lambda q, n: [])
+    out = web._search_all("gold rate", 3)
+    assert "Gold today" in out and "Rs 1,30,000" in out and not out.startswith("NOTE")
+    assert calls[0][0] == "https://api.tavily.com/search" and calls[0][1]["Authorization"] == "Bearer t-key"
