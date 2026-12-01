@@ -40,6 +40,7 @@ def check_model(label: str, base_url: str, api_key: str, model: str, temperature
         print(f"FAIL setup: {exc}")
         return False
     results = []
+    last_error: list = []
 
     def check(name, fn):
         t0 = time.time()
@@ -48,6 +49,7 @@ def check_model(label: str, base_url: str, api_key: str, model: str, temperature
             results.append(True)
             print(f"PASS {name} ({time.time() - t0:.1f}s) {note}")
         except Exception as exc:
+            last_error.append(exc)
             results.append(False)
             print(f"FAIL {name}: {str(exc)[:300]}")
 
@@ -72,6 +74,8 @@ def check_model(label: str, base_url: str, api_key: str, model: str, temperature
         return f"-> {len(pieces)} pieces"
 
     check("chat", chat)
+    if not results[0] and last_error and "not found" in str(last_error[-1]):
+        print("   " + llm._available_models().replace("Set LLM_MODEL in .env to one of:", "Models this key can use:"))
     check("tool calling", tools)
     check("streaming", streaming)
     usable = results[:2] == [True, True]
