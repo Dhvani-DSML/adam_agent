@@ -1,4 +1,17 @@
 import sys
 from pathlib import Path
 
+import pytest
+
 sys.path.insert(0, str(Path(__file__).parent))
+
+# Settings a developer may have in a real .env. Tests must behave the same on every machine and must
+# never touch a real mailbox, so they start from a clean environment and set what they need themselves.
+_PERSONAL_SETTINGS = ("EMAIL_ADDRESS", "EMAIL_APP_PASSWORD", "EMAIL_SMTP_HOST", "EMAIL_SMTP_PORT", "EMAIL_IMAP_HOST",
+                      "EMAIL_DRAFT_SERVICE", "ADAM_BRIEFING_TIME")
+
+
+@pytest.fixture(autouse=True)
+def clean_personal_settings(monkeypatch):
+    for name in _PERSONAL_SETTINGS:
+        monkeypatch.delenv(name, raising=False)
