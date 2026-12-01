@@ -320,6 +320,10 @@ Ask: `Schedule a 30 minute call with a@example.com tomorrow at 4 pm called Proje
 3. Ask `What's the weather in Goa?` (even in a new session). The lesson is in the prompt, and the answer is in Celsius.
 4. Everything it learned is in `data/lessons.json` and `data/environment.json`: plain JSON you can read, edit or delete.
 
+### Trying other models
+
+Change `LLM_PROVIDER` (and the key) in `.env`, then run `python -m adam.llmcheck`. It checks chat, tool calling (required for the agent loop) and streaming for the configured model, and prints PASS or FAIL for each. A model that cannot call tools cannot drive ADAM.
+
 ### Speed
 
 - **Streaming.** Text appears (and is spoken, sentence by sentence) as the model generates it, including the text of the final answer. If the provider cannot stream, ADAM falls back to normal replies automatically.
@@ -355,6 +359,7 @@ Memory is plain JSON in `data/` by default: `memory.json` (facts and past goals)
 - Calendar: reading uses the iCal feed (first occurrence of recurring events only) and scheduling needs one click on Save in Google Calendar; fully automatic creation would need the Google Calendar API with OAuth.
 - Speed depends on the model and on slow tools: a web search can take 5 to 20 s on some networks. ADAM measures this and avoids slow tools when it can, but cannot make the network faster.
 - Voice input uses Google's free web recogniser, so it needs internet and is less accurate than a paid service; barge-in is by key press, not by voice, to avoid ADAM hearing itself.
+- MCP (Model Context Protocol) is not used. The 24 tools are plain Python functions behind one registry (`adam/tools/base.py`); an MCP client adapter that registers a server's tools in that registry would be a small addition.
 - Possible extensions: Redis vector search for memory, a web UI, multi-agent delegation for long research tasks.
 
 ## Testing
