@@ -1,6 +1,6 @@
 """Web tools: search, read a page, weather. Free by default; Google (through Gemini grounding), Tavily or Brave make search more reliable.
 
-* search: Google Search via Gemini grounding (same Gemini key), Tavily or Brave when a key is set, plus the `ddgs` metasearch library (several engines), then DuckDuckGo's
+* search: Google Search via Gemini grounding, Groq browser search, Tavily or Brave when a key is set, plus the `ddgs` metasearch library (several engines), then DuckDuckGo's
   HTML endpoint, then Wikipedia search, whichever answers first.
 * read_webpage: downloads a page and strips it to readable text.
 * weather: Open-Meteo geocoding + forecast APIs.
@@ -19,6 +19,8 @@ HEADERS = {"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) adam-agent/1.0"}
 TIMEOUT = 15
 SEARCH_TIMEOUT = 6      # a search engine that has not answered in 6 s is skipped: the next one is usually faster
 CACHE_SECONDS = 600     # identical searches within 10 minutes are answered from memory
+_cooldown: dict[str, float] = {}  # engine name -> time until which it is skipped after an error
+COOLDOWN_SECONDS = 600
 _search_cache: dict[tuple[str, int], tuple[float, str]] = {}
 
 # WMO weather interpretation codes used by Open-Meteo.
@@ -84,6 +86,31 @@ def google_search(query: str, max_results: int) -> list[dict]:
     return hits
 
 
+def groq_search(query: str, max_results: int) -> list[dict]:
+    """Live web search through Groq's built-in `browser_search` tool, which the gpt-oss models run on Groq's side.
+    Uses the GROQ_API_KEY and a different quota from Gemini."""
+    import requests
+
+    r = requests.post("https://api.groq.com/openai/v1/chat/completions", timeout=SEARCH_TIMEOUT + 14,
+                      headers={"Authorization": f"Bearer {os.environ['GROQ_API_KEY']}"},
+                      json={"model": os.getenv("ADAM_GROQ_SEARCH_MODEL", "openai/gpt-oss-120b"), "temperature": 0.1,
+                            "messages": [{"role": "user", "content": f"{query}\n\nAnswer briefly with the current figures and dates, "
+                                                                       "and name your sources."}],
+                            "tools": [{"type": "browser_search"}], "tool_choice": "required"})
+    r.raise_for_status()
+    msg = r.json()["choices"][0]["message"]
+    text = (msg.get("content") or "").strip()
+    urls = []
+    for tool in msg.get("executed_tools") or []:
+        for res in (tool.get("search_results") or {}).get("results", []):
+            if res.get("url"):
+                urls.append({"title": res.get("title", "source"), "url": res["url"], "snippet": (res.get("content") or "")[:300]})
+    if not text:
+        return urls[:max_results]
+    first = urls[0]["url"] if urls else "https://www.google.com/search?q=" + query.replace(" ", "+")
+    return [{"title": "Live web search answer (Groq)", "url": first, "snippet": text[:1500]}] + urls[: max(0, max_results - 1)]
+
+
 def tavily_search(query: str, max_results: int) -> list[dict]:
     """Tavily search API (free tier, key in TAVILY_API_KEY): built for AI agents and reliable from any network."""
     import requests
@@ -144,7 +171,9 @@ def _search_all(query: str, max_results: int) -> str:
     errors: list[str] = []
     engines = ([google_search] if os.getenv("GEMINI_API_KEY") and os.getenv("ADAM_GOOGLE_SEARCH", "1") != "0" else []) \
         + ([tavily_search] if os.getenv("TAVILY_API_KEY") else []) + ([brave_search] if os.getenv("BRAVE_API_KEY") else []) \
-        + [metasearch, ddg_search]  # keyed APIs only when a key is configured
+        + ([groq_search] if os.getenv("GROQ_API_KEY") else []) + [metasearch, ddg_search]  # keyed APIs only when a key is configured
+    now = time.time()
+    engines = [e for e in engines if _cooldown.get(e.__name__, 0) <= now] or engines  # skip engines that just failed
     pool = ThreadPoolExecutor(max_workers=len(engines))
     try:
         futures = {pool.submit(engine, query, max_results): engine.__name__ for engine in engines}
@@ -152,8 +181,9 @@ def _search_all(query: str, max_results: int) -> str:
             for future in as_completed(futures, timeout=SEARCH_TIMEOUT + 7):
                 try:
                     hits = future.result()
-                except Exception as exc:  # network blocked, layout change, ...
+                except Exception as exc:  # network blocked, layout change, quota, ...
                     errors.append(f"{futures[future]}: {str(exc)[:120]}")
+                    _cooldown[futures[future]] = time.time() + COOLDOWN_SECONDS  # do not wait for it again for a while
                     continue
                 if hits:
                     return _format(hits)

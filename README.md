@@ -14,7 +14,7 @@ Every decision is made by the LLM at run time. There are no canned answers, scri
 | LLM | **Google Gemini** (default preset `gemini-3.8-flash`; my recorded runs used `gemini-3.6-flash`, set in `.env`, with fallback models), called through Gemini's OpenAI-compatible endpoint |
 | LLM client | the official `openai` Python SDK, wrapped in our own `LLMClient` (retries with backoff, automatic model fallback, token streaming, Gemini thought-signature handling) |
 | Agent framework | **none**: the plan / act / observe / reflect loop is written by hand in `adam/agent.py` |
-| Web | **Google Search** through Gemini's grounding tool (same Gemini key), optional Tavily or Brave Search API, `ddgs` (metasearch), `requests` + `beautifulsoup4` (pages, DuckDuckGo and Wikipedia fallbacks), Open-Meteo APIs (weather, free, no key) |
+| Web | **Google Search** through Gemini's grounding tool (same Gemini key) and **Groq browser search** (same Groq key, separate quota), optional Tavily or Brave Search API, `ddgs` (metasearch), `requests` + `beautifulsoup4` (pages, DuckDuckGo and Wikipedia fallbacks), Open-Meteo APIs (weather, free, no key) |
 | Email | Gmail SMTP (send) and IMAP (read-only) with a Google App Password, using Python's `smtplib`, `imaplib` and `email` |
 | Calendar | Google Calendar secret iCal feed (read) and pre-filled event links (schedule) |
 | Machine awareness | `psutil` (CPU, RAM, disk, battery, processes) |
@@ -22,7 +22,7 @@ Every decision is made by the LLM at run time. There are no canned answers, scri
 | Terminal UI | `rich` |
 | Voice (optional) | `SpeechRecognition` + `PyAudio` with Google's free web speech recogniser for listening; Windows `System.Speech` (PowerShell) or `pyttsx3` for speaking |
 | Config | `python-dotenv` (`.env` file) |
-| Tests | `pytest`, 63 offline tests with a scripted fake model and a local fake HTTP server |
+| Tests | `pytest`, 64 offline tests with a scripted fake model and a local fake HTTP server |
 
 ## What ADAM can do
 
@@ -137,7 +137,7 @@ adam-agent/
 │       ├── calendar.py # list_calendar (private iCal address) and schedule_meeting (pre-filled Google Calendar event)
 │       ├── mail.py     # read_emails (Gmail IMAP, read-only) and send_email (Gmail SMTP or a pre-filled draft)
 │       └── personal.py # remember/recall/forget, reminders, ask_user
-├── tests/              # 63 offline tests (scripted fake LLM + fake API server)
+├── tests/              # 64 offline tests (scripted fake LLM + fake API server)
 ├── docs/architecture.png   # architecture diagram
 ├── examples/           # recorded run transcripts and a sample file for the watch-mode demo
 ├── .env.example
@@ -226,7 +226,7 @@ Outlook.com inboxes can't be read with an app password (Microsoft requires OAuth
 ### 6. Check the installation
 
 ```bash
-python -m pytest -q          # 63 tests, no API key or internet needed
+python -m pytest -q          # 64 tests, no API key or internet needed
 ```
 
 ---
@@ -329,7 +329,7 @@ Change `LLM_PROVIDER` (and the key) in `.env`, then run `python -m adam.llmcheck
 ### Speed
 
 - **Streaming.** Text appears (and is spoken, sentence by sentence) as the model generates it, including the text of the final answer. If the provider cannot stream, ADAM falls back to normal replies automatically.
-- **Parallel search.** The two web search engines are asked at the same time and the first answer wins, so one blocked engine no longer costs its whole timeout. If only Wikipedia answers, the result is labelled as not being live data.
+- **Parallel search.** All available web search engines are asked at the same time and the first answer wins, and an engine that errors (blocked, out of quota) is skipped for 10 minutes, so one broken engine no longer costs a timeout on every search. If only Wikipedia answers, the result is labelled as not being live data.
 - **Smart review.** The separate self-review call is skipped for simple read-only lookups and for answers already streamed; it still runs after actions (sending email, writing files, running code) and long tool chains. Use `ADAM_REVIEW=always` for maximum caution.
 - **Interrupt.** Press any key while ADAM is speaking and it stops at once, so you can ask again (on Linux/macOS press Enter).
 - **Learns how slow each tool is.** ADAM times every tool on your machine and network. If one averages over 5 s (a slow web search, say), the model is told so in its prompt and uses it sparingly.

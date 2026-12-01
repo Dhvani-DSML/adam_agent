@@ -238,6 +238,8 @@ def test_search_uses_the_first_engine_that_answers_and_labels_wikipedia_only_res
 
     from adam.tools import web
 
+    web._cooldown.clear()
+
     def slow(query, n):
         _time.sleep(1.5)
         return [{"title": "Slow", "url": "http://slow", "snippet": "late"}]
@@ -306,3 +308,38 @@ def test_google_grounded_search_returns_answer_and_sources(monkeypatch):
     out = web._search_all("gold rate india", 3)
     assert "Rs 1,31,000" in out and "Goodreturns" in out and "http://src/1" in out
     assert seen["url"].endswith("gemini-3.5-flash-lite:generateContent") and seen["body"]["tools"] == [{"google_search": {}}]
+
+
+def test_failed_engines_are_skipped_for_a_while_and_groq_search_is_parsed(monkeypatch):
+    import requests
+
+    from adam.tools import web
+
+    web._cooldown.clear()
+    calls = []
+
+    def broken(q, n):
+        calls.append(1)
+        raise ConnectionError("429 Too Many Requests")
+
+    monkeypatch.setattr(web, "metasearch", broken)
+    monkeypatch.setattr(web, "ddg_search", lambda q, n: [])
+    monkeypatch.setattr(web, "wikipedia_search", lambda q, n: [])
+    web._search_all("first", 3)
+    web._search_all("second", 3)
+    assert len(calls) == 1                               # the second search did not wait for the broken engine
+
+    class Resp:
+        def raise_for_status(self):
+            pass
+
+        def json(self):
+            return {"choices": [{"message": {"content": "Gold is Rs 1,31,000 per 10 g (Goodreturns).",
+                                             "executed_tools": [{"search_results": {"results": [{"title": "GR", "url": "http://gr", "content": "x"}]}}]}}]}
+
+    monkeypatch.setattr(requests, "post", lambda url, **kw: Resp())
+    monkeypatch.setenv("GROQ_API_KEY", "g")
+    web._cooldown.clear()
+    out = web._search_all("gold", 3)
+    assert "Rs 1,31,000" in out and "http://gr" in out
+    web._cooldown.clear()
