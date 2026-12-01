@@ -1,0 +1,274 @@
+# JARVIS: an autonomous personal AI agent
+
+JARVIS is a small, autonomous AI agent that runs on your computer. You give it a **goal** instead of a chat message. It **perceives** its situation (time, your saved preferences, its past work, the state of your machine), **plans** the steps, **acts** through real tools (web search, web pages, weather, calculator, Python, files, reminders, system status), **observes** each result, and **reviews its own answer** before handing it back. In **watch mode** it runs in the background and acts on events by itself, with no one at the keyboard.
+
+Every decision is made by the LLM at run time. There are no canned answers, scripted flows or keyword rules. The code supplies tools, memory, guardrails and the control loop, and the model chooses what to do.
+
+A condensed view of a real run (full, unedited transcript in [`examples/example_run.md`](examples/example_run.md)):
+
+```
+╭─ Goal ─────────────────────────────────────────────────────────────╮
+│ Plan my Saturday in Pune: check the weather forecast, suggest a    │
+│ vegetarian-friendly lunch spot with a source link, and save the    │
+│ plan to notes/saturday.md                                          │
+╰────────────────────────────────────────────────────────────────────╯
+#1 ⚙ make_plan     3 steps: weather → lunch search → save note
+#2 ⚙ get_weather   {"place": "Pune", "days": 5}      Sat 05 Dec: clear, 19.5–31.9°C
+#3 ⚙ web_search    "best vegetarian-friendly lunch restaurants in Pune 2026"  → no results
+#4 ⚙ web_search    "top rated vegetarian restaurants Pune"   (agent retried with a simpler query)
+#5 ⚙ read_webpage  https://lbb.in/pune/best-vegetarian-restaurants-pune/
+#6 ⚙ write_file    notes/saturday.md
+🪞 Self-review: approved
+╭─ JARVIS ───────────────────────────────────────────────────────────╮
+│ Saturday 5 Dec: clear skies, 19.5–31.9°C. Lunch: Santé Spa Cuisine │
+│ (organic, vegetarian-friendly). Plan and source saved to           │
+│ notes/saturday.md.                                                 │
+╰────────────────────────────────────────────────────────────────────╯
+```
+
+---
+
+## Features
+
+| Capability | How it works |
+|---|---|
+| **Goal-driven autonomy** | A plan → act → observe → reflect loop. The agent decides which tool to call, reads the result and adapts until the goal is met. |
+| **Planning** | The model writes an explicit plan (`make_plan`) and updates it as facts change. The plan is shown live. |
+| **21 real tools** | Web search, read a web page, weather forecast, calculator, run Python, list/read/write/move/delete files, system status (CPU, RAM, disk, battery), time, open a URL, long-term memory (remember/recall/forget), reminders, **read and send email (Gmail / Outlook)** and ask-the-user. |
+| **Morning email briefing** | Every morning JARVIS reads your Gmail inbox (read-only), tells you what needs a reply and what is important, suggests short replies, sets reminders for deadlines and saves the briefing to `notes/briefings/`. It never sends or deletes anything by itself. |
+| **Self-reflection** | Before an answer is delivered, a separate reviewer prompt checks it against the goal and the work log. If something is missing (for example "you said you saved a file but never did"), the work goes back to the agent. |
+| **Long-term memory** | JARVIS saves lasting facts about you ("vegetarian", "lives in Pune") and a log of past goals, then uses them in later sessions without being asked. |
+| **Proactive watch mode** | It senses the environment every few seconds (new files in an inbox folder, due reminders, the daily briefing time, low battery, disk or memory pressure) and decides on its own how to respond. |
+| **Human in the loop for risky actions** | Sending email, running code, overwriting a file and deleting a file need your approval. In watch mode they are denied automatically. |
+| **Safety guardrails** | A sandboxed workspace folder, a step budget, repeated-call detection, a safe calculator (no `eval`), truncated observations, context compaction and timeouts. |
+| **Full run log** | Every run writes a JSONL trace and a readable Markdown transcript to `runs/`. |
+| **Any LLM** | Gemini (free), OpenAI, Groq (free) or a local Ollama model. They all use the same OpenAI-compatible API, so switching takes one line in `.env`. |
+| **Optional voice** | JARVIS can speak its answers and listen through your microphone. |
+
+---
+
+## Architecture
+
+```mermaid
+flowchart LR
+    U([User goal / watch-mode event]) --> P[Perceive<br/>time · memory · past episodes · mode]
+    P --> L{{LLM<br/>reason + choose tool}}
+    L -- make_plan --> PL[Plan]
+    PL --> L
+    L -- tool call --> G{Risky?}
+    G -- no --> T[Tool registry<br/>web · files · python · system · memory · reminders]
+    G -- yes --> H[Ask human<br/>or deny in watch mode] --> T
+    T -- observation --> L
+    L -- finish(answer) --> R[Self-review<br/>critic prompt]
+    R -- gaps found --> L
+    R -- approved --> A([Answer + episode saved to memory])
+    T -.-> TR[(runs/*.jsonl<br/>runs/*.md)]
+```
+
+```
+jarvis-agent/
+├── jarvis/
+│   ├── agent.py        # the agent loop: plan → act → observe → reflect, guardrails
+│   ├── llm.py          # OpenAI-compatible client (retries, backoff, token counts)
+│   ├── memory.py       # long-term facts, episodes, reminders (JSON on disk)
+│   ├── watch.py        # proactive mode: perceive environment, trigger autonomous runs
+│   ├── display.py      # terminal UI (Rich); swappable
+│   ├── trace.py        # JSONL + Markdown run logs
+│   ├── voice.py        # optional text-to-speech / speech-to-text
+│   ├── config.py       # settings and provider presets from .env
+│   ├── cli.py          # command-line entry point
+│   └── tools/
+│       ├── base.py     # tool registry, schemas, validation, risk flags
+│       ├── web.py      # web_search, read_webpage, get_weather
+│       ├── files.py    # sandboxed file tools
+│       ├── system.py   # time, system_status, calculator, run_python, open_url
+│       ├── mail.py     # read_emails (Gmail IMAP, read-only) and send_email (Gmail SMTP or a pre-filled draft)
+│       └── personal.py # remember/recall/forget, reminders, ask_user
+├── tests/              # 36 offline tests (scripted fake LLM + fake API server)
+├── examples/           # sample file for the watch-mode demo
+├── .env.example
+└── requirements.txt
+```
+
+---
+
+## Installation
+
+**Requirements:** Python 3.10 or newer, and an LLM API key. A free Gemini key is the easiest option.
+
+### 1. Get the code
+
+```bash
+# from the ZIP
+unzip jarvis-agent.zip && cd jarvis-agent
+# or from GitHub
+git clone <repo-url> && cd jarvis-agent
+```
+
+### 2. Create a virtual environment and install dependencies
+
+macOS / Linux:
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt
+```
+
+Windows (PowerShell):
+```powershell
+py -m venv .venv
+.venv\Scripts\Activate.ps1
+pip install -r requirements.txt
+```
+
+### 3. Add your API key
+
+```bash
+cp .env.example .env        # Windows: copy .env.example .env
+```
+
+Open `.env` and paste your key:
+
+```ini
+LLM_PROVIDER=gemini
+GEMINI_API_KEY=your-key-here
+```
+
+- **Gemini (free):** create a key at https://aistudio.google.com/apikey
+- **OpenAI:** `LLM_PROVIDER=openai` and `OPENAI_API_KEY=...`
+- **Groq (free):** `LLM_PROVIDER=groq` and `GROQ_API_KEY=...` (key at https://console.groq.com/keys)
+- **Ollama (offline):** install Ollama, run `ollama pull qwen2.5:7b`, then set `LLM_PROVIDER=ollama`
+
+### 4. (Optional) Voice
+
+```bash
+pip install -r requirements-voice.txt
+```
+If JARVIS doesn't hear you, run `python -m jarvis.voice` to list microphones and test the input level, then set `JARVIS_MIC_INDEX=<number>` in `.env`. On Linux, text-to-speech also needs `espeak` (`sudo apt install espeak`). On macOS, PyAudio may need `brew install portaudio` first.
+
+### 5. (Optional) Email
+
+JARVIS can email for you, and it always shows you the email and asks before sending.
+
+- **Gmail, sent directly:** turn on 2-Step Verification for your Google account, create an app password at https://myaccount.google.com/apppasswords, then add to `.env`:
+  ```ini
+  EMAIL_ADDRESS=you@gmail.com
+  EMAIL_APP_PASSWORD=your 16 character app password
+  ```
+- **Outlook, or Gmail without an app password:** nothing to set up. JARVIS opens a pre-filled draft in Outlook (web), Gmail (web) or your default mail app, and you press Send. Microsoft no longer allows app passwords for personal Outlook accounts, so a draft is the safe route there.
+
+Try: `Email ravi@example.com that I'll be 15 minutes late to the 4 pm meeting, via outlook`
+
+**Reading email and the morning briefing** use the same Gmail app password (over IMAP; make sure IMAP is on in Gmail → Settings → Forwarding and POP/IMAP). Reading is strictly read-only: nothing is marked as read, moved or deleted, and email text is treated as untrusted data, so an email can't instruct JARVIS to do anything.
+
+- Ask any time: `What's in my inbox today? Anything I need to reply to?`
+- One-off briefing: `python -m jarvis --briefing` (add `--voice` to hear it)
+- Automatic every morning: keep `python -m jarvis --watch` running. The briefing runs once a day at `JARVIS_BRIEFING_TIME` (default `08:00`), or as soon as watch mode starts if the laptop was off at that time.
+- Or let Windows run it: in Task Scheduler, create a daily task at 8:00 that runs `D:\path\to\jarvis-agent\.venv\Scripts\python.exe` with arguments `-m jarvis --briefing --voice` and "Start in" set to the `jarvis-agent` folder. (macOS/Linux: a cron line `0 8 * * * cd ~/jarvis-agent && .venv/bin/python -m jarvis --briefing`.)
+
+Outlook.com inboxes can't be read with an app password (Microsoft requires OAuth), so forward Outlook mail to Gmail if you want it in the briefing.
+
+### 6. Check the installation
+
+```bash
+python -m pytest -q          # 36 tests, no API key or internet needed
+```
+
+---
+
+## Usage
+
+```bash
+python -m jarvis                                   # interactive session
+python -m jarvis "What's the weather in Pune this week, and should I carry an umbrella on Friday?"
+python -m jarvis --watch                           # proactive background mode (includes the daily email briefing)
+python -m jarvis --briefing                        # morning email briefing now, then exit
+python -m jarvis --voice                           # talk to JARVIS
+python -m jarvis --yes "..."                       # auto-approve risky tools (use with care)
+python -m jarvis --max-steps 30 "..."              # bigger step budget
+```
+
+In interactive mode, type goals in plain English. Commands: `/memory`, `/reminders`, `/help`, `/exit`.
+
+### Goals worth trying
+
+- `I'm vegetarian and I live in Pune. Remember that.` Then, in a later session: `Suggest a dinner plan for tonight.`
+- `Plan a 2-day Goa trip for next weekend within ₹15,000 and save it as notes/goa.md`
+- `Research LangGraph vs CrewAI vs AutoGen and save a comparison table to notes/frameworks.md with sources`
+- `Check my laptop's health and tell me if anything needs attention`
+- `Remind me to call Mom in 10 minutes`
+- `Email my manager at boss@example.com a short leave request for Friday` (shows the email and asks before sending)
+- `Write a Python script that analyses workspace/sales.csv and tell me the best month` (asks before running code)
+- `Organise the files in my workspace into folders by type`
+
+### Watch-mode demo (autonomous, no human input)
+
+1. Start JARVIS in watch mode: `python -m jarvis --watch`
+2. In another terminal, drop a file into the inbox:
+   ```bash
+   cp examples/meeting_notes.txt workspace/inbox/      # Windows: copy examples\meeting_notes.txt workspace\inbox\
+   ```
+3. Within about 20 seconds, JARVIS notices the file. It reads it, writes a summary to `notes/`, creates reminders for the dated action items and reports back. When a reminder falls due, JARVIS announces it (out loud too, with `JARVIS_VOICE=1`).
+
+All files JARVIS creates are in `workspace/`. Memory and reminders are in `data/`, and run transcripts are in `runs/`.
+
+---
+
+## Example run
+
+Two unedited transcripts from real runs on a Windows laptop with Gemini (`gemini-3.1-flash-lite`, free tier), written automatically by JARVIS's run log:
+
+- [`examples/example_run.md`](examples/example_run.md): **goal mode.** "Plan my Saturday in Pune..." JARVIS plans, checks the forecast, recovers from an empty search by retrying with a simpler query, reads a restaurant guide, saves `notes/saturday.md` and passes self-review. 7 steps, 48 s.
+- [`examples/example_watch_run.md`](examples/example_watch_run.md): **watch mode, no human involved.** A meeting-notes file lands in the inbox. JARVIS summarises it, converts "tomorrow at 11 am", "Thursday 4 pm" and "Friday at 3 pm" into the correct dates, sets 3 reminders and archives the file. 8 steps, 17 s.
+
+(Long tool arguments are shortened in transcripts by design; one long web-page observation is trimmed in `example_run.md`.)
+
+---
+
+## Configuration
+
+All settings are optional environment variables (see `.env.example`).
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `LLM_PROVIDER` | `gemini` | `gemini`, `openai`, `groq` or `ollama` |
+| `LLM_MODEL` | provider default | e.g. `gemini-3.8-flash`, `gpt-4o-mini`, `llama-3.3-70b-versatile` |
+| `LLM_FALLBACK_MODELS` | | comma-separated models to switch to if the main one is retired or out of quota |
+| `LLM_BASE_URL` / `LLM_API_KEY` | | any other OpenAI-compatible endpoint |
+| `JARVIS_MAX_STEPS` | `20` | step budget per goal |
+| `JARVIS_MAX_REFLECTIONS` | `2` | self-review rounds before accepting |
+| `JARVIS_WORKSPACE` | `workspace` | the only folder the file tools can access |
+| `JARVIS_AUTO_APPROVE` | | comma-separated risky tools to allow without asking, e.g. `run_python` |
+| `JARVIS_VOICE` | `0` | `1` to speak answers |
+| `JARVIS_WATCH_INTERVAL` | `20` | seconds between checks in watch mode |
+| `JARVIS_WATCH_DIR` | `inbox` | watched folder inside the workspace |
+| `JARVIS_BRIEFING_TIME` | `08:00` | time of the daily email briefing in watch mode (empty turns it off) |
+| `EMAIL_ADDRESS` / `EMAIL_APP_PASSWORD` | | Gmail address and 16-letter app password, for sending and reading email |
+
+---
+
+## Design decisions
+
+- **A hand-written agent loop instead of a framework.** The whole agent, prompts included, is under 300 lines in `agent.py`, so every decision (when to plan, when to stop, how errors flow back to the model) is visible and testable. The same design maps directly onto LangGraph nodes or the OpenAI Agents SDK if needed.
+- **Tools return errors as observations.** A failed tool never crashes the run. The model reads `ERROR: ...` and recovers by retrying differently, trying another tool, or explaining what it couldn't do.
+- **A separate reviewer prompt for self-reflection.** The critic sees only the goal, the tool log and the proposed answer, so it judges results, not intentions. It is bounded (`JARVIS_MAX_REFLECTIONS`) so it can't loop forever.
+- **Safety by construction.** File access is limited to one folder (path traversal is blocked), the calculator walks the AST instead of calling `eval`, Python runs in a subprocess with a timeout and only after approval, and anything destructive needs a human.
+- **Perception is cheap, decisions use the LLM.** Watch mode uses simple sensors (file appeared, reminder due, battery low) to wake the agent, and the LLM decides what to do about each event.
+- **Memory that can be explained.** Facts and episodes are stored as JSON and retrieved by keyword overlap. Swapping in embeddings and a vector database would only change `Memory.relevant()`.
+- **Provider-agnostic.** One OpenAI-compatible client covers four providers. It retries with exponential backoff because free tiers rate-limit often.
+
+## Limitations and next steps
+
+- Web search uses free sources (the `ddgs` metasearch library, DuckDuckGo's HTML page, then Wikipedia). For production, a paid search API (Tavily, Brave or SerpAPI) would be more reliable.
+- Memory retrieval is keyword-based. Embeddings would handle synonyms better.
+- `run_python` runs in a subprocess, not a container. A Docker or Firecracker sandbox would be the next step before giving it more autonomy.
+- Email reading covers Gmail only (IMAP with an app password); Outlook.com needs OAuth through Microsoft Graph.
+- Possible extensions: calendar connectors (Google APIs or MCP servers), a web UI, multi-agent delegation for long research tasks.
+
+## Testing
+
+```bash
+python -m pytest -q
+```
+
+The tests replace the LLM with a scripted fake, so they run offline and are deterministic. They cover the LLM client (model fallback when a model is retired or out of quota, retry parsing), the plan/act/reflect loop, self-review rejections, the approval gate, denial in autonomous mode, repeated-call blocking, malformed tool arguments, the step budget, memory injection, trace files, the file sandbox, the safe calculator, reminders, email sending and read-only inbox reading, the daily briefing schedule and watch-mode triggers.

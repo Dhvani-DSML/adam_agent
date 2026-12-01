@@ -1,0 +1,143 @@
+"""Command-line entry point.
+
+    python -m jarvis                      interactive session (each message is a goal)
+    python -m jarvis "plan my weekend"    run one goal and exit
+    python -m jarvis --watch              proactive background mode
+    python -m jarvis --voice              speak answers / take voice input
+    python -m jarvis --briefing           read today's emails, flag what matters, then exit
+"""
+
+from __future__ import annotations
+
+import argparse
+import sys
+
+from .agent import Agent
+from .config import Settings
+from .display import RichDisplay
+from .llm import LLMClient, LLMError
+from .memory import Memory, Reminders
+from .voice import Voice
+from .watch import Watcher, briefing_goal
+
+BANNER = r"""
+     ██╗ █████╗ ██████╗ ██╗   ██╗██╗███████╗
+     ██║██╔══██╗██╔══██╗██║   ██║██║██╔════╝
+     ██║███████║██████╔╝██║   ██║██║███████╗
+██   ██║██╔══██║██╔══██╗╚██╗ ██╔╝██║╚════██║
+╚█████╔╝██║  ██║██║  ██║ ╚████╔╝ ██║███████║
+ ╚════╝ ╚═╝  ╚═╝╚═╝  ╚═╝  ╚═══╝  ╚═╝╚══════╝  autonomous personal agent
+"""
+
+HELP = """Type a goal in plain English. Commands:
+  /memory      show what JARVIS remembers about you
+  /reminders   show pending reminders
+  /help        this help
+  /exit        quit"""
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(prog="jarvis", description="JARVIS: an autonomous personal AI agent.")
+    ap.add_argument("goal", nargs="*", help="a goal to run once, then exit")
+    ap.add_argument("--watch", action="store_true", help="run proactively in the background (watch mode)")
+    ap.add_argument("--briefing", action="store_true", help="morning email briefing: what is important, what needs a reply")
+    ap.add_argument("--voice", action="store_true", help="speak answers and accept voice input")
+    ap.add_argument("--yes", action="store_true", help="auto-approve risky tools (run_python, overwrite, delete)")
+    ap.add_argument("--max-steps", type=int, help="step budget per goal")
+    ap.add_argument("--quiet", action="store_true", help="hide tool observations")
+    args = ap.parse_args(argv)
+
+    settings = Settings.from_env()
+    if args.max_steps:
+        settings.max_steps = args.max_steps
+    if args.yes:
+        settings.auto_approve |= {"run_python", "write_file", "delete_file"}
+    settings.voice = settings.voice or args.voice
+    settings.ensure_dirs()
+
+    display = RichDisplay(verbose=not args.quiet)
+    try:
+        llm = LLMClient(settings.base_url, settings.api_key, settings.model, settings.temperature,
+                        fallback_models=settings.fallback_models)
+    except LLMError as exc:
+        display.info(str(exc), "red")
+        return 1
+    voice = Voice(settings.voice)
+    memory = Memory(settings.data_dir)
+    display.console.print(f"[cyan]{BANNER}[/]")
+    display.info(f"model: {settings.provider}/{settings.model} · workspace: {settings.workspace.resolve()}")
+
+    try:
+        if args.watch:
+            Watcher(Agent(llm, settings, display, memory, interactive=False), settings, display, voice).loop()
+            return 0
+        agent = Agent(llm, settings, display, memory, interactive=True)
+        if settings.voice:
+            agent.ctx.ask_user = make_voice_ask(voice, display)  # follow-up questions are spoken and heard too
+        if args.goal or args.briefing:
+            result = agent.run(briefing_goal() if args.briefing else " ".join(args.goal))
+            voice.say(result.answer)
+            return 0 if result.status == "done" else 2
+        return repl(agent, display, voice, memory, settings)
+    except KeyboardInterrupt:
+        display.info("\nGoodbye.")
+        return 0
+    except LLMError as exc:
+        display.info(str(exc), "red")
+        return 1
+
+
+def make_voice_ask(voice: Voice, display: RichDisplay):
+    """When JARVIS needs to ask a follow-up question in voice mode: say it, listen, fall back to typing."""
+
+    def ask(question: str) -> str:
+        display.info(f"JARVIS asks: {question}", "bold cyan")
+        voice.say(question)
+        heard = voice.listen()
+        if heard:
+            display.info(f"You (voice): {heard}", "bold cyan")
+            return heard
+        return display.ask("(type your answer)")
+
+    return ask
+
+
+def repl(agent: Agent, display: RichDisplay, voice: Voice, memory: Memory, settings: Settings) -> int:
+    from rich.prompt import Prompt
+
+    display.info(HELP)
+    greeting = "Good to see you. What shall we get done?"
+    display.console.print(f"[bold green]JARVIS:[/] {greeting}")
+    voice.say(greeting)
+    history: list[tuple[str, str]] = []
+    while True:
+        heard = voice.listen() if settings.voice else None
+        label = "\n[bold cyan]You[/] [dim](type, or just press Enter to talk)[/]" if settings.voice else "\n[bold cyan]You[/]"
+        goal = heard or Prompt.ask(label, default="", show_default=False).strip()
+        if heard:
+            display.info(f"You (voice): {heard}", "bold cyan")
+        if not goal:
+            continue
+        if goal in ("/exit", "/quit", "exit", "quit"):
+            voice.say("Goodbye.")
+            return 0
+        if goal == "/help":
+            display.info(HELP)
+            continue
+        if goal == "/memory":
+            display.info("\n".join(f"• {f['fact']}" for f in memory.facts) or "(memory is empty)", "white")
+            continue
+        if goal == "/reminders":
+            display.info("\n".join(f"• {r['due']}  {r['text']}" for r in Reminders(settings.data_dir).pending()) or "(none)", "white")
+            continue
+        try:
+            result = agent.run(goal, history)
+        except LLMError as exc:
+            display.info(str(exc), "red")
+            continue
+        history.append((goal, result.answer))
+        voice.say(result.answer)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

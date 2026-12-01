@@ -1,0 +1,9 @@
+Weekly sync - product team
+Attendees: Dhvani, Arjun, Meera, Kabir
+
+- Checkout page conversion dropped ~8% after last release. Arjun to dig into analytics and share findings by Thursday 4 pm.
+- Dhvani to send the revised API rate-limit proposal to Meera tomorrow at 11 am.
+- Security review of the payments service is booked for Friday at 3 pm. Everyone should read the threat model doc before then.
+- Kabir is on leave next Monday; Meera covers on-call.
+- Decision: we will ship the dark-mode toggle behind a feature flag next sprint.
+- Open question: do we move the nightly batch jobs to 2 am to avoid the traffic peak?

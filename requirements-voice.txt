@@ -1,0 +1,4 @@
+# Optional: only needed for --voice
+pyttsx3>=2.90
+SpeechRecognition>=3.10
+pyaudio>=0.2.14
