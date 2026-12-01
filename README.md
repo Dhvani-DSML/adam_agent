@@ -89,7 +89,7 @@ A condensed view of a real run (full, unedited transcript in [`examples/example_
 | **Human in the loop for risky actions** | Sending email, running code, overwriting a file and deleting a file need your approval. In watch mode they are denied automatically. |
 | **Safety guardrails** | A sandboxed workspace folder, a step budget, repeated-call detection, a safe calculator (no `eval`), truncated observations, context compaction and timeouts. |
 | **Full run log** | Every run writes a JSONL trace and a readable Markdown transcript to `runs/`. |
-| **LLM choice** | Built and tested on Google Gemini. Because the client speaks the OpenAI chat-completions protocol, `LLM_PROVIDER` can also point at OpenAI, Groq or a local Ollama server (presets are in `adam/config.py`; these were not part of my testing). |
+| **LLM choice** | Built and tested on Google Gemini (`gemini-3.5-flash-lite` and `gemini-3.1-flash-lite` pass `python -m adam.llmcheck`). Groq's `openai/gpt-oss-120b` also passes chat, tool calling and streaming and is used as the first fallback. Because the client speaks the OpenAI chat-completions protocol, `LLM_PROVIDER` can also point at OpenAI or a local Ollama server (presets are in `adam/config.py`; those two were not tested). |
 | **Optional voice** | ADAM can speak its answers and listen through your microphone. |
 
 ---
